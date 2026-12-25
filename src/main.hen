@@ -3,6 +3,7 @@
 # import module "./map" as map;
 # import module "./view" as view;
 # import module "./unit" as unit;
+# import module "./order" as order;
 # import module "./draw" as draw;
 
 # -- the game is drawn at this size, then scaled to any window in the same shape
@@ -14,6 +15,7 @@ r032 PAN      as 1400.0;    # -- how fast keys move the map, pixels a second
 
 map.Map field;
 unit.Units units;
+order.Orders orders;
 
 main {
     if not sdl.Init(sdl.INIT_VIDEO) then return;
@@ -27,7 +29,6 @@ main {
 
     map.clear(ptrof(field), COLS, ROWS);
     unit.add(ptrof(units), ptrof(field), 14, 9);
-    sint selected = unit.NOBODY;
 
     view.View v = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
     r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
@@ -56,18 +57,24 @@ main {
             }
             # -- no key or button stays held when the window loses the keyboard
             if e._type == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) { held = {}; dragging = false; }
-            # -- click a unit to select it, anywhere else to select nobody
+            # -- left: select a unit, then give its order. right: cancel
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
-                view.Cell c = view.cell_at(v, e.button.x, e.button.y);
-                if e.button.button == sdl.BUTTON_LEFT then selected = unit.unit_at(ptrof(units), c.x, c.y);
+                map.Cell c = view.cell_at(v, e.button.x, e.button.y);
+                if e.button.button == sdl.BUTTON_LEFT then order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
+                if e.button.button == sdl.BUTTON_RIGHT then order.cancel(ptrof(orders));
                 if e.button.button == sdl.BUTTON_MIDDLE then dragging = true;
             }
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_UP) {
                 if e.button.button == sdl.BUTTON_MIDDLE then dragging = false;
             }
-            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_MOTION) and dragging {
-                v.x += e.motion.xrel;
-                v.y += e.motion.yrel;
+            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_MOTION) {
+                if dragging {
+                    v.x += e.motion.xrel;
+                    v.y += e.motion.yrel;
+                } else {
+                    map.Cell c = view.cell_at(v, e.motion.x, e.motion.y);
+                    order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
+                }
             }
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
                 v = view.zoom(v, e.wheel.y, e.wheel.mouse_x, e.wheel.mouse_y, smallest);
@@ -91,7 +98,7 @@ main {
         r032 my;
         sdl.GetMouseState(ptrof(wx), ptrof(wy));
         sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(mx), ptrof(my));
-        draw.frame(ren, ptrof(field), ptrof(units), v, view.cell_at(v, mx, my), selected);
+        draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), v, view.cell_at(v, mx, my));
         sdl.Delay(1);
     }
 }

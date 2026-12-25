@@ -1,11 +1,15 @@
 # -- The units on the map. Rules only, no SDL.
 # import module "./map" as map;
+# import module "./path" as path;
 
 sint MAX_UNITS as 64;
+sint MOVE as 3;       # -- as Advance Wars infantry
 sint NOBODY as -1;    # -- no unit
 
 type Unit as struct {
     sint x, y;        # -- the tile it is on
+    sint move;        # -- how far it goes in a round
+    path.Path route;  # -- its order: where to go. One cell: stay
 };
 
 type Units as struct {
@@ -18,7 +22,7 @@ type Units as struct {
 proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     if us^.count == MAX_UNITS or not map.inside(m, x, y) then return NOBODY;
     if unit_at(us, x, y) != NOBODY then return NOBODY;
-    us^.all[us^.count] = {x, y};
+    us^.all[us^.count] = {x, y, MOVE, path.start(x, y)};
     us^.count += 1;
     return us^.count - 1;
 }

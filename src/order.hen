@@ -1,0 +1,108 @@
+# -- Giving orders: who is selected and the arrow being drawn. Rules only, no SDL.
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+
+type Orders as struct {
+    bool active;          # -- a unit is selected
+    sint selected;        # -- which one
+    path.Reach reach;     # -- where it can go
+    path.Path arrow;      # -- the route being drawn
+};
+
+# -- the cursor is on x, y: draw the arrow to it
+proc hover as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
+    if not o^.active then return;
+    path.follow(ptrof(o^.arrow), ptrof(o^.reach), m, us^.all[o^.selected].move, x, y);
+}
+
+# -- with nobody selected, select the unit clicked. Otherwise the click gives the
+# -- order; on the unit itself that is to stay, and out of reach it only deselects
+proc click as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
+    if o^.active {
+        hover(o, us, m, x, y);
+        if path.can_reach(ptrof(o^.reach), x, y) then us^.all[o^.selected].route = o^.arrow;
+        o^.active = false;
+        return;
+    }
+    sint u = unit.unit_at(us, x, y);
+    if u == unit.NOBODY then return;
+    o^.active = true;
+    o^.selected = u;
+    o^.arrow = path.start(x, y);
+    path.explore(ptrof(o^.reach), m, x, y, us^.all[u].move);
+}
+
+proc cancel as (^Orders o) { o^.active = false; }
+
+# export { Orders; hover; click; cancel; };
+
+# test "clicking a unit selects it and starts its arrow" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    assert(o.active and o.selected == a);
+    assert(o.arrow.count == 1);
+    assert(path.can_reach(ptrof(o.reach), 10, 5));
+}
+
+# test "clicking where the arrow ends gives the order" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    hover(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    assert(not o.active);
+    assert(us.all[a].route.count == 3);
+    assert(us.all[a].route.cells[1].x == 7 and us.all[a].route.cells[1].y == 6);
+    assert(us.all[a].x == 7 and us.all[a].y == 5);    # -- it has not moved yet
+}
+
+# test "cancel keeps the order given before" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 4);
+    cancel(ptrof(o));
+    assert(not o.active);
+    assert(us.all[a].route.count == 3);
+}
+
+# test "clicking out of reach deselects and gives no order" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 14, 9);
+    assert(not o.active);
+    assert(us.all[a].route.count == 1);
+}
+
+# test "clicking the selected unit itself orders it to stay" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    assert(not o.active);
+    assert(us.all[a].route.count == 1);
+}
