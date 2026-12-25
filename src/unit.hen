@@ -10,6 +10,8 @@ type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
     path.Path route;  # -- its order, from the tile it is on. One cell: stay
+    bool stuck;       # -- it cannot follow the order its group was given
+    r032 alert;       # -- seconds left of the alert over its head
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
 };
 
@@ -36,18 +38,14 @@ proc unit_at as (^Units us, sint x, sint y) sint {
     return NOBODY;
 }
 
-# -- whether a unit other than this one stands on a tile or is going there
-proc taken as (^Units us, sint x, sint y, sint but) bool {
+# -- let the alerts run out
+proc calm as (^Units us, r032 dt) {
     for 0..<us^.count -> sint i {
-        if i == but then continue;
-        map.Cell end = path.last(ptrof(us^.all[i].route));
-        if us^.all[i].x == x and us^.all[i].y == y then return true;
-        if end.x == x and end.y == y then return true;
+        if us^.all[i].alert > 0.0 then us^.all[i].alert -= dt;
     }
-    return false;
 }
 
-# export { taken; MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
+# export { calm; MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;
@@ -91,20 +89,4 @@ proc taken as (^Units us, sint x, sint y, sint but) bool {
     for 0..<MAX_UNITS -> sint i { assert(add(ptrof(us), ptrof(m), i, 0) == i); }
     assert(add(ptrof(us), ptrof(m), 0, 1) == NOBODY);
     assert(us.count == MAX_UNITS);
-}
-
-# test "a tile is taken by the unit on it and the unit going there" in "unit" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    Units us;
-    sint a = add(ptrof(us), ptrof(m), 3, 4);
-    sint b = add(ptrof(us), ptrof(m), 8, 8);
-    us.all[a].route.cells[1] = {4, 4};
-    us.all[a].route.cells[2] = {5, 4};
-    us.all[a].route.count = 3;
-    assert(taken(ptrof(us), 3, 4, b));
-    assert(taken(ptrof(us), 5, 4, b));
-    assert(not taken(ptrof(us), 4, 4, b));    # -- only passing through
-    assert(not taken(ptrof(us), 5, 4, a));    # -- its own
-    assert(taken(ptrof(us), 8, 8, a));
 }

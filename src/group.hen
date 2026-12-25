@@ -1,5 +1,6 @@
 # -- Groups of units: who is in which, and who leads. Rules only, no SDL.
 # import module "./map" as map;
+# import module "./path" as path;
 # import module "./unit" as unit;
 
 sint MAX_GROUPS  as unit.MAX_UNITS;    # -- every unit could have its own
@@ -59,6 +60,17 @@ proc create as (^Groups gs, sint u) bool {
     return false;
 }
 
+# -- whether a tile is no place for this unit to end: a unit outside its group
+# -- stands there or is going there
+proc taken as (^Groups gs, ^unit.Units us, sint x, sint y, sint u) bool {
+    for 0..<us^.count -> sint i {
+        map.Cell end = path.last(ptrof(us^.all[i].route));
+        bool here = (us^.all[i].x == x and us^.all[i].y == y) or (end.x == x and end.y == y);
+        if here and i != u and not together(gs, i, u) then return true;
+    }
+    return false;
+}
+
 # -- in no group yet, with room in this one, and near one of its members
 proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if group_of(gs, u) != NONE then return false;
@@ -107,7 +119,7 @@ proc lead as (^Groups gs, sint u) bool {
     return true;
 }
 
-# export { MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; can_join; join; leave; lead; };
+# export { MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
 
 # test "a unit starts in no group and can make one of its own" in "group" {
     map.Map m;
@@ -256,4 +268,23 @@ proc lead as (^Groups gs, sint u) bool {
     create(ptrof(gs), 0);
     join(ptrof(gs), ptrof(us), 0, 1);
     assert(next_member(ptrof(gs), 0) == 1 and next_member(ptrof(gs), 1) == 0);
+}
+
+# test "a tile is taken by a unit on it or going there, but not by the same group" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 4);
+    unit.add(ptrof(us), ptrof(m), 4, 3);
+    us.all[0].route.cells[1] = {4, 4};
+    us.all[0].route.cells[2] = {5, 4};
+    us.all[0].route.count = 3;
+    Groups gs;
+    assert(taken(ptrof(gs), ptrof(us), 3, 4, 1));
+    assert(taken(ptrof(gs), ptrof(us), 5, 4, 1));
+    assert(not taken(ptrof(gs), ptrof(us), 4, 4, 1));    # -- only passing through
+    assert(not taken(ptrof(gs), ptrof(us), 5, 4, 0));    # -- its own
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    assert(not taken(ptrof(gs), ptrof(us), 3, 4, 1));
 }

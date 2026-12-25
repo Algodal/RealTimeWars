@@ -65,11 +65,11 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.G
 }
 
 # -- the tiles the selected unit can be sent to
-proc draw_reach as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v) {
+proc draw_reach as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     sdl.SetRenderDrawColor(ren, 90, 170, 255, 120);
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(o^.reach), x, y) or unit.taken(us, x, y, o^.selected) then continue;
+            if not path.can_reach(ptrof(o^.reach), x, y) or group.taken(gs, us, x, y, o^.selected) then continue;
             sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
             sdl.RenderFillRect(ren, ptrof(t));
         }
@@ -164,16 +164,48 @@ proc begin as (^sdl.Renderer ren) {
     sdl.RenderClear(ren);
 }
 
+# -- a red "!" over a unit that cannot follow its group's order, and a message over
+# -- one that has just been left behind
+proc draw_alerts as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, view.View v) {
+    for 0..<us^.count -> sint i {
+        bool stuck = us^.all[i].stuck;
+        if o^.active {
+            for 0..<o^.plan.count -> sint k {
+                if o^.plan.who[k] == i then stuck = o^.plan.stuck[k];
+            }
+        }
+        round.Spot s = round.spot(us, i);
+        r032 x = v.x + (s.x + 0.5) * v.tile;
+        r032 y = v.y + s.y * v.tile;
+        if stuck {
+            circle(ren, x, y, 17.0, {0.85, 0.12, 0.12, 1.0});
+            sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+            text(ren, x - 11.0, y - 11.0, 3.0, @(.direct) ptrof("!" 0));
+        } else if us^.all[i].alert > 0.0 {
+            sdl.SetRenderDrawColor(ren, 200, 30, 30, 255);
+            sdl.FRect back = {x - 90.0, y - 20.0, 180.0, 32.0};
+            sdl.RenderFillRect(ren, ptrof(back));
+            sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+            text(ren, x - 80.0, y - 12.0, 2.0, @(.direct) ptrof("Left group" 0));
+        }
+    }
+}
+
 # -- the map and what is on it
 proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
     draw_map(ren, m, v, hover);
-    if o^.active and not o^.given then draw_reach(ren, m, us, o, v);
+    if o^.active and not o^.given then draw_reach(ren, m, us, o, gs, v);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
-        if o^.active and i == o^.selected then continue;
+        if o^.active and (i == o^.selected or group.together(gs, i, o^.selected)) then continue;
         draw_route(ren, ptrof(us^.all[i].route), round.spot(us, i), v, {1.0, 0.86, 0.62, 1.0});
     }
     if o^.active {
+        for 0..<o^.plan.count -> sint i {
+            sint u = o^.plan.who[i];
+            if u == o^.selected or o^.plan.stuck[i] then continue;
+            draw_route(ren, ptrof(o^.plan.routes[i]), round.spot(us, u), v, {0.98, 0.62, 0.35, 1.0});
+        }
         draw_route(ren, ptrof(o^.arrow), round.spot(us, o^.selected), v, {0.95, 0.35, 0.2, 1.0});
         # -- a white dot on every pinned tile, but not under the arrow's head
         for 1..<o^.pins + 1 -> sint i {
@@ -184,6 +216,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
         }
     }
     draw_units(ren, us, o, gs, v);
+    draw_alerts(ren, us, o, v);
 }
 
 # -- what lies on top of the map

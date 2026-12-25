@@ -43,7 +43,7 @@ to the test list in `CMakeLists.txt`.
 | Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
 | Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group, make leader |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
-| Left click a member of the selected group, or Tab | make it the active unit |
+| Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
 | Space | play the round: every unit carries out its order |
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
