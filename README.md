@@ -41,7 +41,7 @@ to the test list in `CMakeLists.txt`.
 | Left click a lit tile | give the order; on the unit itself, stay |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
-| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group, make leader |
+| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
 | Space | play the round: every unit carries out its order |

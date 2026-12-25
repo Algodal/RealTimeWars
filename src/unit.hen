@@ -10,8 +10,8 @@ type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
     path.Path route;  # -- its order, from the tile it is on. One cell: stay
-    bool stuck;       # -- it cannot follow the order its group was given
     r032 alert;       # -- seconds left of the alert over its head
+    bool back;        # -- the alert says it is back in its group, not that it left
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
 };
 
