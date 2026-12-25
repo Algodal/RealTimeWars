@@ -64,7 +64,7 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.G
         if red then circle(ren, x, y, v.tile * 0.34, {0.80, 0.20, 0.18, 1.0});
         if not red or group.group_of(gs, i) != group.NONE then
             circle(ren, x, y, v.tile * (red ? 0.24 : 0.34), shade(group.group_of(gs, i)));
-        draw_passive(ren, x, y + v.tile * 0.37, v.tile / 80.0, us^.all[i].passive);
+        draw_fire(ren, x, y + v.tile * 0.37, v.tile / 80.0, us^.all[i].fire);
         if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
         sint old = group.lost_from(gs, i);
         if old != group.NONE {
@@ -161,17 +161,17 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         y += 14.0;
         menu.Action act = n^.items[i].act;
         if act == menu.Action.MOVE   { text(ren, x, y, 2.0, @(.direct) ptrof("Move" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("M" 0)); }
+        if act == menu.Action.HOLD   { text(ren, x, y, 2.0, @(.direct) ptrof("Hold" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("H" 0)); }
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
         if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
         if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
-        if act == menu.Action.PASSIVE {
-            unit.Passive p = n^.items[i].passive;
-            # -- a gold dot marks the one it has now
-            if us^.all[n^.unit].passive == p then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
-            if p == unit.Passive.STAY      { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Stay put" 0));  text(ren, key, y, 2.0, @(.direct) ptrof("1" 0)); }
-            if p == unit.Passive.RETALIATE { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Retaliate" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("2" 0)); }
-            if p == unit.Passive.RECOVER   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Recover" 0));   text(ren, key, y, 2.0, @(.direct) ptrof("3" 0)); }
-            if p == unit.Passive.AMBUSH    { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Ambush" 0));    text(ren, key, y, 2.0, @(.direct) ptrof("4" 0)); }
+        # -- a gold dot marks the shooting command it has now
+        if act == menu.Action.FIRE {
+            unit.Fire f = n^.items[i].fire;
+            if us^.all[n^.unit].fire == f then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
+            if f == unit.Fire.RETURN   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Return fire" 0));    text(ren, key, y, 2.0, @(.direct) ptrof("1" 0)); }
+            if f == unit.Fire.ON_SIGHT { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Shoot on sight" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("2" 0)); }
+            if f == unit.Fire.AMBUSH   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Ambush" 0));         text(ren, key, y, 2.0, @(.direct) ptrof("3" 0)); }
         }
         if act == menu.Action.FORGET {
             text(ren, x, y, 2.0, @(.direct) ptrof("Remove joining" 0));
@@ -223,13 +223,11 @@ proc draw_alerts as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, view.Vi
             unit.Says says = us^.all[i].says;
             sdl.SetRenderDrawColor(ren, 200, 30, 30, 255);
             if says == unit.Says.BACK then sdl.SetRenderDrawColor(ren, 30, 130, 60, 255);
-            if says == unit.Says.HOLDS or says == unit.Says.COVERS then sdl.SetRenderDrawColor(ren, 60, 70, 85, 255);
-            sign(ren, x, y, says == unit.Says.STRIKES ? 108.0 : 92.0);
+            sign(ren, x, y, says == unit.Says.STRIKES or says == unit.Says.ANSWERS ? 108.0 : 92.0);
             if says == unit.Says.LEFT    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Left" 0));
             if says == unit.Says.BACK    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Back" 0));
-            if says == unit.Says.HOLDS   then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Holds" 0));
-            if says == unit.Says.FIGHTS  then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Fight" 0));
-            if says == unit.Says.COVERS  then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Cover" 0));
+            if says == unit.Says.FIRES   then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Fires" 0));
+            if says == unit.Says.ANSWERS then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Return" 0));
             if says == unit.Says.STRIKES then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Ambush" 0));
         }
     }
@@ -240,26 +238,33 @@ proc word as (^sdl.Renderer ren, r032 x, r032 y, r032 size, sint letters, @(.ro,
     text(ren, x - letters * 4.0 * size, y, size, t);
 }
 
-# -- the passive command, under the unit
-proc draw_passive as (^sdl.Renderer ren, r032 x, r032 y, r032 size, unit.Passive p) {
+# -- when it shoots, under the unit
+proc draw_fire as (^sdl.Renderer ren, r032 x, r032 y, r032 size, unit.Fire f) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 255);
-    if p == unit.Passive.STAY      then word(ren, x, y, size, 4, @(.direct) ptrof("stay" 0));
-    if p == unit.Passive.RETALIATE then word(ren, x, y, size, 9, @(.direct) ptrof("retaliate" 0));
-    if p == unit.Passive.RECOVER   then word(ren, x, y, size, 7, @(.direct) ptrof("recover" 0));
-    if p == unit.Passive.AMBUSH    then word(ren, x, y, size, 6, @(.direct) ptrof("ambush" 0));
+    if f == unit.Fire.RETURN   then word(ren, x, y, size, 6, @(.direct) ptrof("return" 0));
+    if f == unit.Fire.ON_SIGHT then word(ren, x, y, size, 8, @(.direct) ptrof("on sight" 0));
+    if f == unit.Fire.AMBUSH   then word(ren, x, y, size, 6, @(.direct) ptrof("ambush" 0));
 }
 
-# -- a red line from a unit to the one it attacks
-proc draw_attacks as (^sdl.Renderer ren, ^unit.Units us, view.View v) {
-    sdl.SetRenderDrawColor(ren, 220, 30, 30, 255);
+# -- a line from a unit to the one it shoots at: red for its attack, orange for its
+# -- shot back, a little to the side so that both can be seen
+proc draw_shots as (^sdl.Renderer ren, ^unit.Units us, view.View v) {
     for 0..<us^.count -> sint i {
-        if us^.all[i].target == unit.NOBODY or us^.all[i].alert <= 0.0 then continue;
-        round.Spot a = round.spot(us, i);
-        round.Spot b = round.spot(us, us^.all[i].target);
-        for 0..<5 -> sint k {
-            sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + k - 2.0, v.y + (a.y + 0.5) * v.tile + k - 2.0,
-                           v.x + (b.x + 0.5) * v.tile + k - 2.0, v.y + (b.y + 0.5) * v.tile + k - 2.0);
-        }
+        if us^.all[i].alert <= 0.0 then continue;
+        sdl.SetRenderDrawColor(ren, 255, 170, 40, 255);
+        if us^.all[i].answer != unit.NOBODY then draw_shot(ren, us, v, i, us^.all[i].answer, 7.0);
+        sdl.SetRenderDrawColor(ren, 220, 30, 30, 255);
+        if us^.all[i].target != unit.NOBODY then draw_shot(ren, us, v, i, us^.all[i].target, -7.0);
+    }
+}
+
+proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, sint to, r032 aside) {
+    round.Spot a = round.spot(us, from);
+    round.Spot b = round.spot(us, to);
+    for 0..<5 -> sint k {
+        r032 d = aside + k - 2.0;
+        sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + d, v.y + (a.y + 0.5) * v.tile + d,
+                       v.x + (b.x + 0.5) * v.tile + d, v.y + (b.y + 0.5) * v.tile + d);
     }
 }
 
@@ -287,7 +292,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
             circle(ren, view.left_of(v, c.x) + v.tile / 2.0, view.top_of(v, c.y) + v.tile / 2.0, v.tile * 0.13, {1.0, 1.0, 1.0, 1.0});
         }
     }
-    draw_attacks(ren, us, v);
+    draw_shots(ren, us, v);
     draw_units(ren, us, o, gs, v);
     draw_alerts(ren, us, o, v);
 }

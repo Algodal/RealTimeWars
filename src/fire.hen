@@ -1,0 +1,249 @@
+# -- Shooting: when a unit shoots, and at whom. Nobody is hurt yet. Rules only, no SDL.
+# import module "./map" as map;
+# import module "./unit" as unit;
+# import module "./group" as group;
+
+sint RANGE as 2;    # -- how far a unit shoots, in tiles as walked
+sint CLOSE as 1;    # -- how near an ambush lets the enemy come
+
+# -- a group is one unit: all its members shoot by the same command
+proc choose as (^unit.Units us, ^group.Groups gs, sint u, unit.Fire f) {
+    for 0..<us^.count -> sint i {
+        if i == u or group.together(gs, i, u) then us^.all[i].fire = f;
+    }
+}
+
+# -- a round begins: everybody has one attack and one shot back
+proc begin as (^unit.Units us) {
+    for 0..<us^.count -> sint i {
+        us^.all[i].target = unit.NOBODY;
+        us^.all[i].answer = unit.NOBODY;
+    }
+}
+
+proc apart as (^unit.Units us, sint a, sint b) sint {
+    sint dx = us^.all[a].x - us^.all[b].x;
+    sint dy = us^.all[a].y - us^.all[b].y;
+    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+}
+
+# -- the closest enemy at most this far away, or NOBODY
+proc closest as (^unit.Units us, sint u, sint far) sint {
+    sint best = unit.NOBODY;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == us^.all[u].side or apart(us, i, u) > far then continue;
+        if best == unit.NOBODY or apart(us, i, u) < apart(us, best, u) then best = i;
+    }
+    return best;
+}
+
+proc say as (^unit.Unit u, unit.Says what) {
+    u^.says = what;
+    u^.alert = unit.ALERT;
+}
+
+# -- everybody who wants to attack does, moving or not; then those attacked shoot
+# -- back, whatever their command. All at the same moment: who comes first in the
+# -- list makes no difference
+proc shoot as (^unit.Units us) {
+    [unit.MAX_UNITS bool] now;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.target != unit.NOBODY or u^.fire == unit.Fire.RETURN then continue;
+        bool hidden = u^.fire == unit.Fire.AMBUSH;
+        u^.target = closest(us, i, hidden ? CLOSE : RANGE);
+        if u^.target == unit.NOBODY then continue;
+        now[i] = true;
+        if hidden { say(u, STRIKES); } else { say(u, FIRES); }
+    }
+    for 0..<us^.count -> sint i {
+        if not now[i] then continue;
+        ^unit.Unit t = ptrof(us^.all[us^.all[i].target]);
+        if t^.answer != unit.NOBODY then continue;
+        t^.answer = i;
+        if t^.target == unit.NOBODY then say(t, ANSWERS);
+    }
+}
+
+# export { RANGE; CLOSE; choose; begin; shoot; };
+
+# test "return fire: nobody starts a fight" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
+    assert(us.all[0].alert == 0.0);
+}
+
+# test "shoot on sight: it attacks in range, and the other shoots back" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
+    assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
+    assert(us.all[1].says == unit.Says.ANSWERS and us.all[1].alert > 0.0);
+}
+
+# test "out of range nobody shoots" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
+}
+
+# test "ambush: it lets the enemy come close first" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].fire = unit.Fire.AMBUSH;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
+    us.all[0].x = 5;
+    shoot(ptrof(us));
+    assert(us.all[1].target == 0 and us.all[1].answer == unit.NOBODY);
+    assert(us.all[0].target == unit.NOBODY and us.all[0].answer == 1);
+    assert(us.all[1].says == unit.Says.STRIKES and us.all[1].alert > 0.0);
+}
+
+# test "an ambush that is shot at shoots back" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].fire = unit.Fire.AMBUSH;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
+    assert(us.all[1].says == unit.Says.ANSWERS and us.all[1].alert > 0.0);
+}
+
+# test "two that attack at once both attack and both shoot back" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1 and us.all[0].answer == 1);
+    assert(us.all[1].target == 0 and us.all[1].answer == 0);
+    assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
+    assert(us.all[1].says == unit.Says.FIRES and us.all[1].alert > 0.0);
+}
+
+# test "one attack and one shot back a round, and again in the next" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    us.all[0].alert = 0.0; us.all[1].alert = 0.0;
+    shoot(ptrof(us));
+    assert(us.all[0].alert == 0.0 and us.all[1].alert == 0.0);
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
+    assert(us.all[1].says == unit.Says.ANSWERS and us.all[1].alert > 0.0);
+}
+
+# test "shot at by two, it shoots back at one" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[2].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
+    assert(us.all[2].target == 1 and us.all[2].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
+    assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
+}
+
+# test "it attacks the closest enemy" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 4, 6);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 2 and us.all[0].answer == unit.NOBODY);
+}
+
+# test "its own side is no enemy" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].side = unit.Side.BLUE;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].fire = unit.Fire.AMBUSH;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
+    assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
+}
+
+# test "choosing for a member is choosing for its group" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].side = unit.Side.BLUE;
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    group.Groups gs;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    choose(ptrof(us), ptrof(gs), 1, AMBUSH);
+    assert(us.all[0].fire == unit.Fire.AMBUSH and us.all[1].fire == unit.Fire.AMBUSH);
+    assert(us.all[2].fire == unit.Fire.RETURN);
+}

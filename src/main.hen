@@ -6,7 +6,7 @@
 # import module "./order" as order;
 # import module "./round" as round;
 # import module "./group" as group;
-# import module "./passive" as passive;
+# import module "./fire" as fire;
 # import module "./menu" as menu;
 # import module "./draw" as draw;
 # import module "./report" as report;
@@ -73,11 +73,15 @@ proc do_item as (menu.Item it, sint u) {
         group.leave(ptrof(groups), u);
         group.separate(ptrof(groups), ptrof(units), g);    # -- it may have been the link
     }
-    if it.act == menu.Action.PASSIVE then passive.choose(ptrof(units), ptrof(groups), u, it.passive);
+    if it.act == menu.Action.FIRE   then fire.choose(ptrof(units), ptrof(groups), u, it.fire);
+    if it.act == menu.Action.HOLD {
+        order.clear(ptrof(units), ptrof(groups), u);
+        order.let_go(ptrof(orders));
+    }
     if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
     if it.act == menu.Action.MOVE and not orders.active then
         order.click(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), units.all[u].x, units.all[u].y);
-    if it.act != menu.Action.MOVE and it.act != menu.Action.PASSIVE and orders.active then
+    if it.act != menu.Action.MOVE and it.act != menu.Action.FIRE and orders.active then
         order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), orders.selected);
 }
 
@@ -95,9 +99,9 @@ proc ours as (sint u) sint {
     return u;
 }
 
-proc choose as (unit.Passive p) {
+proc choose as (unit.Fire f) {
     sint u = subject();
-    if u != unit.NOBODY then passive.choose(ptrof(units), ptrof(groups), u, p);
+    if u != unit.NOBODY then fire.choose(ptrof(units), ptrof(groups), u, f);
     popup.open = false;
 }
 
@@ -134,10 +138,10 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_J then shortcut(JOIN);
         if k == sdl.SDLK_R then shortcut(LEAVE);
         if k == sdl.SDLK_L then shortcut(LEAD);
-        if k == sdl.SDLK_1 then choose(STAY);
-        if k == sdl.SDLK_2 then choose(RETALIATE);
-        if k == sdl.SDLK_3 then choose(RECOVER);
-        if k == sdl.SDLK_4 then choose(AMBUSH);
+        if k == sdl.SDLK_H then shortcut(HOLD);
+        if k == sdl.SDLK_1 then choose(RETURN);
+        if k == sdl.SDLK_2 then choose(ON_SIGHT);
+        if k == sdl.SDLK_3 then choose(AMBUSH);
         # -- for testing, while no enemy thinks for itself: command the other side
         if k == sdl.SDLK_F2 {
             popup.open = false;
@@ -280,7 +284,7 @@ proc main as () s032 {
         last = now;
         if dt > 0.05 then dt = 0.05;
         bool playing = game.running;
-        round.advance(ptrof(game), ptrof(units), ptrof(field), dt);
+        round.advance(ptrof(game), ptrof(units), dt);
         if playing and not game.running then group.settle(ptrof(groups), ptrof(units));
         unit.calm(ptrof(units), dt);
         move_camera(dt);

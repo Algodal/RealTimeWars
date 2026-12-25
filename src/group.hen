@@ -120,7 +120,7 @@ proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
 
 proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if not can_join(gs, us, g, u) then return false;
-    us^.all[u].passive = us^.all[gs^.all[g].members[0]].passive;    # -- a group has one passive command
+    us^.all[u].fire = us^.all[gs^.all[g].members[0]].fire;    # -- a group shoots by one command
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
     forget(gs, u);
@@ -550,16 +550,16 @@ proc lead as (^Groups gs, sint u) bool {
     assert(group_of(ptrof(gs), 5) == 0);
 }
 
-# test "an enemy cannot join; a unit that joins takes the passive command of the group" in "group" {
+# test "an enemy cannot join; a unit that joins shoots by the command of the group" in "group" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
     for 1..<4 -> sint x { unit.add(ptrof(us), ptrof(m), x, 1); }
-    us.all[0].passive = unit.Passive.AMBUSH;
+    us.all[0].fire = unit.Fire.AMBUSH;
     us.all[1].side = unit.Side.RED;
     Groups gs;
     create(ptrof(gs), 0);
     assert(not join(ptrof(gs), ptrof(us), 0, 1));
     assert(join(ptrof(gs), ptrof(us), 0, 2));
-    assert(us.all[2].passive == unit.Passive.AMBUSH);
+    assert(us.all[2].fire == unit.Fire.AMBUSH);
 }

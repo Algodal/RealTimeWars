@@ -7,13 +7,13 @@ r032 WIDTH  as 400.0;    # -- pixels on the 1920 x 1080 screen
 r032 HEIGHT as 44.0;     # -- of one item
 sint MOST   as 14;       # -- items at most; groups to join past that are left out
 
-type Action as enum { MOVE, CREATE, JOIN, LEAVE, LEAD, FORGET, PASSIVE };    # -- FORGET: do not join the old group again
+type Action as enum { MOVE, HOLD, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE };    # -- FORGET: do not join the old group again
 
 type Item as struct {
     Action act;
     sint group;    # -- the group to join, or not to join again
     bool on;       # -- off: shown grey, and does nothing
-    unit.Passive passive;    # -- the one to choose
+    unit.Fire fire;    # -- the one to choose
 };
 
 type Menu as struct {
@@ -29,9 +29,9 @@ proc put as (^Menu m, Action act, sint g, bool on) {
     m^.count += 1;
 }
 
-proc put_passive as (^Menu m, unit.Passive p) {
-    put(m, PASSIVE, group.NONE, true);
-    m^.items[m^.count - 1].passive = p;
+proc put_fire as (^Menu m, unit.Fire f) {
+    put(m, FIRE, group.NONE, true);
+    m^.items[m^.count - 1].fire = f;
 }
 
 # -- list what a unit can do. What it cannot do now is there too, but off
@@ -40,18 +40,18 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
     m^.count = 0;
     bool grouped = group.group_of(gs, u) != group.NONE;
     put(m, MOVE, group.NONE, true);
+    put(m, HOLD, group.NONE, true);
     put(m, CREATE, group.NONE, not grouped);
     for 0..<group.MAX_GROUPS -> sint g {
-        if m^.count < MOST - 6 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
+        if m^.count < MOST - 5 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
     }
-    if m^.count == 2 then put(m, JOIN, group.NONE, false);    # -- no group to join
+    if m^.count == 3 then put(m, JOIN, group.NONE, false);    # -- no group to join
     sint old = group.lost_from(gs, u);
     if old == group.NONE { put(m, LEAVE, group.NONE, grouped); } else { put(m, FORGET, old, true); }
     put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
-    put_passive(m, STAY);
-    put_passive(m, RETALIATE);
-    put_passive(m, RECOVER);
-    put_passive(m, AMBUSH);
+    put_fire(m, RETURN);
+    put_fire(m, ON_SIGHT);
+    put_fire(m, AMBUSH);
 }
 
 # -- open it at a pixel, moved so that all of it is on the screen
@@ -92,8 +92,8 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
     assert(n.count == 9);
-    assert(n.items[5].passive == unit.Passive.STAY and n.items[8].passive == unit.Passive.AMBUSH);
-    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), CREATE) == 1);
+    assert(n.items[6].fire == unit.Fire.RETURN and n.items[8].fire == unit.Fire.AMBUSH);
+    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), HOLD) == 1 and find(ptrof(n), CREATE) == 2);
     assert(find(ptrof(n), JOIN) == -1 and find(ptrof(n), LEAVE) == -1 and find(ptrof(n), LEAD) == -1);
 }
 
@@ -110,8 +110,8 @@ proc find as (^Menu m, Action act) sint {
     for 1..<4 -> sint i { group.create(ptrof(gs), i); }
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
     assert(n.count == 10);    # -- groups 0 and 1, not the far one
-    assert(n.items[2].group == 0 and n.items[3].group == 1);
-    assert(find(ptrof(n), JOIN) == 2);
+    assert(n.items[3].group == 0 and n.items[4].group == 1);
+    assert(find(ptrof(n), JOIN) == 3);
 }
 
 # test "a leader can leave but not lead again; a member can do both" in "menu" {
