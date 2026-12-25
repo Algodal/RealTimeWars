@@ -27,9 +27,19 @@ The Hen toolchain is `HEN_ROOT` in `CMakePresets.json` (an unpacked Hen package)
 2. `include()` it in `external/CMakeLists.txt`, after the libraries it `REQUIRES`.
 3. Add `<name>` to `EXTERNALS` in `CMakeLists.txt`.
 
-## The prototype
+## Tests
 
-All of it is `src/main.hen`; the numbers to tune are at the top. You are blue. Click a unit, pick an
-order, click a blue tile (go there) or a red unit (target), then SPACE plays 6 seconds and stops for
-new orders. TAB switches to live play with no stops. Circle = infantry, triangle = recon,
-square = tank, diamond = artillery.
+`ctest --preset debug` runs the `# test` blocks of every rules module. A new rules module is added
+to the test list in `CMakeLists.txt`.
+
+## Source
+
+| File | What it does |
+|---|---|
+| `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
+| `src/view.hen` | pixels to tiles and back (no SDL) |
+| `src/draw.hen` | all drawing |
+| `src/main.hen` | the window and the main loop |
+
+The design is in `planning/GameDesignDoc.md`. `planning/draft1.hen` is the first quick draft, kept
+to look at; it is not built.

@@ -1,0 +1,26 @@
+# -- All drawing. It reads the game and never changes it.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./map" as map;
+# import module "./view" as view;
+
+r032 GAP as 1.0;    # -- the grid line between two tiles
+
+proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            sdl.SetRenderDrawColor(ren, 122, 178, 92, 255);
+            if x == hover.x and y == hover.y then sdl.SetRenderDrawColor(ren, 178, 222, 130, 255);
+            sdl.FRect r = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
+            sdl.RenderFillRect(ren, ptrof(r));
+        }
+    }
+}
+
+proc frame as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
+    sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
+    sdl.RenderClear(ren);
+    draw_map(ren, m, v, hover);
+    sdl.RenderPresent(ren);
+}
+
+# export { frame; };

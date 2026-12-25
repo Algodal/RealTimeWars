@@ -1,0 +1,640 @@
+# -- RTW: a quick test of one game loop. Give orders, press SPACE, watch.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+
+# -- ---- tuning: change these numbers and play again ------------------------
+sint COLS      as 15  ;
+sint ROWS      as 10  ;
+r032 TILE      as 64.0;
+r032 ROUND     as 6.0 ;         # -- seconds a round plays for
+r032 FIRE_SLOW as 0.7 ;         # -- speed while firing on the move
+r032 CAPTURE   as 5.0 ;         # -- seconds on the enemy HQ to win
+r032 RED_DMG   as 1.2 ;         # -- difficulty: red hits this much harder
+sint UNITS     as 14  ;         # -- 0-6 blue (you), 7-13 red
+
+type Kind as struct {
+    r032 speed;       # -- tiles a second
+    r032 vision;      # -- tiles
+    r032 min_range;
+    r032 range;
+    r032 reload;      # -- seconds
+    [4 r032] dmg;     # -- against infantry, recon, tank, artillery (of 100 hp)
+};
+sint INF as 0;
+sint RECON as 1;
+sint TANK as 2;
+sint ARTY as 3;
+[4 Kind] kinds = {
+    {0.8, 3.2, 0.0, 1.6, 1.0, {18.0, 10.0,  4.0, 14.0}},
+    {1.6, 5.2, 0.0, 1.8, 1.0, {22.0, 14.0,  4.0, 16.0}},
+    {1.1, 2.6, 0.0, 2.3, 1.0, {24.0, 28.0, 18.0, 30.0}},
+    {0.6, 2.2, 1.9, 5.0, 2.0, {40.0, 35.0, 30.0, 35.0}}
+};
+
+# -- .plain  f forest (slow, hides, protects)  # mountain (blocked)  b r the HQs
+[10 [15 data]] map = {
+    "....f.....#....",
+    ".b....#...#.f..",
+    "...f..#........",
+    ".f......ff.....",
+    "....##...f...#.",
+    ".#...f...##....",
+    ".....ff......f.",
+    "........#..f...",
+    "..f.#...#....r.",
+    "....#.....f...."
+};
+
+# -- ---- state ----------------------------------------------------------------
+type Act as enum { MOVE, FIRE, INTERCEPT };
+type State as enum { PLAN, RUN, OVER };
+
+type Unit as struct {
+    sint kind, team;
+    r032 hp;
+    r032 x, y;          # -- where it is, in tiles
+    sint tx, ty;        # -- the tile it is on, or stepping to
+    sint gx, gy;        # -- the tile it was told to go to
+    sint hx, hy;        # -- where it was when the round began: it retreats here
+    sint lx, ly;        # -- where the other side last saw it
+    Act act;
+    sint target;        # -- a unit, or -1
+    bool only;          # -- fire at the target only
+    bool shy;           # -- retreat if discovered
+    bool fleeing, moving, seen;
+    r032 cool;          # -- until it can fire again
+    r032 flash;         # -- how long its last shot is still drawn
+    sint shot;          # -- who that shot hit
+};
+[14 Unit] units;
+[2 r032] capture;       # -- how long each team has held the other's HQ
+[150 sint] dist;        # -- filled by flood()
+State state;
+bool live;              # -- no rounds: time runs until paused, orders at any time
+r032 left;              # -- seconds left in the round
+sint sel = -1;
+sint winner;
+sint round_no;
+^sdl.Renderer ren;
+
+# -- ---- map -------------------------------------------------------------------
+proc tile as (sint x, sint y) data then return map[y][x];
+proc cost as (sint x, sint y) sint {
+    if tile(x, y) == 0c"#" then return 99;
+    if tile(x, y) == 0c"f" then return 2;
+    return 1;
+}
+
+# -- dist = the cost of walking from x, y to every tile
+proc flood as (sint x, sint y) {
+    dist = 9999;
+    dist[y * COLS + x] = 0;
+    bool more = true;
+    loop more {
+        more = false;
+        for 0..<150 -> sint i {
+            sint cx = i - i / COLS * COLS;
+            sint cy = i / COLS;
+            if cost(cx, cy) == 99 then continue;
+            sint d = 9999;
+            if cx > 0 and dist[i - 1] < d then d = dist[i - 1];
+            if cx < COLS - 1 and dist[i + 1] < d then d = dist[i + 1];
+            if cy > 0 and dist[i - COLS] < d then d = dist[i - COLS];
+            if cy < ROWS - 1 and dist[i + COLS] < d then d = dist[i + COLS];
+            d += cost(cx, cy);
+            if d < dist[i] { dist[i] = d; more = true; }
+        }
+    }
+}
+
+# -- ---- units -----------------------------------------------------------------
+proc alive as (sint i) bool then return units[i].hp > 0.0;
+
+proc gap as (r032 ax, r032 ay, r032 bx, r032 by) r032 {
+    return sdl.sqrtf((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+}
+proc between as (sint a, sint b) r032 {
+    return gap(units[a].x, units[a].y, units[b].x, units[b].y);
+}
+
+# -- does a unit of this team see the tile? a forest is seen only from beside it
+proc sees as (sint team, sint x, sint y) bool {
+    for 0..<UNITS -> sint i {
+        if not alive(i) or units[i].team != team then continue;
+        r032 far = kinds[units[i].kind].vision;
+        if tile(x, y) == 0c"f" then far = 1.5;
+        if gap(units[i].x, units[i].y, x, y) <= far then return true;
+    }
+    return false;
+}
+
+proc unit_at as (sint x, sint y, sint team, sint but) sint {
+    for 0..<UNITS -> sint i {
+        if i != but and alive(i) and units[i].team == team
+            and units[i].tx == x and units[i].ty == y then return i;
+    }
+    return -1;
+}
+
+# -- how far an order may send this unit: about what it can walk in a round
+proc reach as (sint i) sint {
+    r032 far = kinds[units[i].kind].speed * ROUND;
+    if units[i].act == Act.FIRE then far *= FIRE_SLOW;
+    return @(.reduce) cast(far);
+}
+
+proc in_range as (sint i, sint t) bool {
+    r032 d = between(i, t);
+    return d <= kinds[units[i].kind].range and d >= kinds[units[i].kind].min_range;
+}
+
+proc place as (sint i, sint kind, sint x, sint y) {
+    sint px = x;
+    sint py = y;
+    sint team = 0;
+    if i >= 7 { px = COLS - 1 - x; py = ROWS - 1 - y; team = 1; }
+    units[i] = {
+        .kind = kind, .team = team, .hp = 100.0, .x = px, .y = py,
+        .tx = px, .ty = py, .gx = px, .gy = py, .hx = px, .hy = py,
+        .lx = px, .ly = py, .target = -1
+    };
+}
+
+proc new_game as () {
+    for 0..<2 -> sint t {
+        place(t * 7 + 0, INF, 3, 0);
+        place(t * 7 + 1, INF, 3, 1);
+        place(t * 7 + 2, INF, 2, 3);
+        place(t * 7 + 3, RECON, 3, 3);
+        place(t * 7 + 4, TANK, 2, 1);
+        place(t * 7 + 5, TANK, 2, 2);
+        place(t * 7 + 6, ARTY, 1, 2);
+    }
+    capture = 0.0;
+    state = PLAN;
+    left = ROUND;
+    sel = -1;
+    round_no = 1;
+}
+
+# -- ---- red's orders ------------------------------------------------------------
+proc think as () {
+    for 7..<UNITS -> sint i {
+        if not alive(i) or units[i].fleeing then continue;
+        sint best = -1;
+        for 0..<7 -> sint t {
+            if not alive(t) or not units[t].seen then continue;
+            if best == -1 or between(i, t) < between(i, best) then best = t;
+        }
+        units[i].target = best;
+        units[i].shy = units[i].kind == RECON;
+        if best != -1 {
+            units[i].act = INTERCEPT;
+        } else {
+            if round_no < 4 {           # -- gather in the middle first
+                sint row = (i - 7) / 3;
+                units[i].act = MOVE;
+                units[i].gx = 6 + (i - 7) - row * 3;
+                units[i].gy = 4 + row;
+            } else {                    # -- then all go for blue's HQ
+                units[i].act = FIRE;
+                units[i].gx = 1;
+                units[i].gy = 1;
+            }
+        }
+    }
+}
+
+proc begin_round as () {
+    think();
+    for 0..<UNITS -> sint i {
+        if units[i].fleeing then continue;
+        units[i].hx = units[i].tx;
+        units[i].hy = units[i].ty;
+    }
+    left = ROUND;
+    state = RUN;
+}
+
+# -- ---- the simulation -----------------------------------------------------------
+proc step_to as (sint i, sint gx, sint gy) {
+    sint x = units[i].tx;
+    sint y = units[i].ty;
+    units[i].moving = false;
+    if x == gx and y == gy then return;
+    flood(gx, gy);
+    sint bx = x;
+    sint by = y;
+    sint best = dist[y * COLS + x];
+    for 0..<4 -> sint k {
+        sint nx = x + (k == 0 ? 1 : 0) - (k == 1 ? 1 : 0);
+        sint ny = y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
+        if nx < 0 or ny < 0 or nx >= COLS or ny >= ROWS then continue;
+        if dist[ny * COLS + nx] < best { best = dist[ny * COLS + nx]; bx = nx; by = ny; }
+    }
+    if unit_at(bx, by, 1 - units[i].team, -1) != -1 then return;    # -- an enemy is in the way
+    units[i].tx = bx;
+    units[i].ty = by;
+    units[i].moving = true;
+}
+
+proc move as (sint i, r032 dt) {
+    r032 dx = units[i].tx - units[i].x;
+    r032 dy = units[i].ty - units[i].y;
+    r032 d = sdl.sqrtf(dx * dx + dy * dy);
+    r032 v = kinds[units[i].kind].speed / cost(units[i].tx, units[i].ty) * dt;
+    if units[i].act == Act.FIRE and not units[i].fleeing then v *= FIRE_SLOW;
+    if d > v {
+        units[i].x += dx / d * v;
+        units[i].y += dy / d * v;
+        return;
+    }
+    # -- on a tile: where next?
+    units[i].x = units[i].tx;
+    units[i].y = units[i].ty;
+    if units[i].fleeing {
+        step_to(i, units[i].hx, units[i].hy);
+        if units[i].tx == units[i].hx and units[i].ty == units[i].hy and not units[i].moving {
+            units[i].fleeing = false;
+            units[i].act = MOVE;
+            units[i].gx = units[i].hx;
+            units[i].gy = units[i].hy;
+        }
+    } else if units[i].act == Act.INTERCEPT {
+        sint t = units[i].target;
+        units[i].moving = false;
+        units[i].gx = units[i].tx;
+        units[i].gy = units[i].ty;
+        if t == -1 then return;
+        bool alone = unit_at(units[i].tx, units[i].ty, units[i].team, i) == -1;
+        if units[t].seen and in_range(i, t) and alone then return;
+        step_to(i, units[t].lx, units[t].ly);
+    } else {
+        step_to(i, units[i].gx, units[i].gy);
+    }
+}
+
+proc fire as (sint i, r032 dt) {
+    units[i].cool -= dt;
+    units[i].flash -= dt;
+    if units[i].cool > 0.0 or units[i].fleeing then return;
+    if units[i].moving and (units[i].act != Act.FIRE or units[i].kind == ARTY) then return;
+    sint best = -1;
+    r032 best_dmg = 0.0;
+    for 0..<UNITS -> sint t {
+        if not alive(t) or units[t].team == units[i].team then continue;
+        if not units[t].seen or not in_range(i, t) then continue;
+        if units[i].only and units[i].target != t then continue;
+        r032 dmg = kinds[units[i].kind].dmg[units[t].kind];
+        if units[i].target == t then dmg += 1000.0;    # -- the chosen target first
+        if dmg > best_dmg { best = t; best_dmg = dmg; }
+    }
+    if best == -1 then return;
+    r032 hit = kinds[units[i].kind].dmg[units[best].kind] * (0.4 + 0.006 * units[i].hp);
+    if tile(units[best].tx, units[best].ty) == 0c"f" then hit *= 0.6;
+    if units[i].team == 1 then hit *= RED_DMG;
+    units[best].hp -= hit;
+    units[i].cool = kinds[units[i].kind].reload;
+    units[i].flash = 0.15;
+    units[i].shot = best;
+}
+
+proc look as (bool react) {
+    for 0..<UNITS -> sint i {
+        if not alive(i) then continue;
+        bool now = sees(1 - units[i].team, units[i].tx, units[i].ty);
+        if now { units[i].lx = units[i].tx; units[i].ly = units[i].ty; }
+        if react and now and not units[i].seen and units[i].shy then units[i].fleeing = true;
+        units[i].seen = now;
+    }
+}
+
+proc simulate as (r032 dt) {
+    for 0..<UNITS -> sint i { if alive(i) then move(i, dt); }
+    look(true);
+    for 0..<UNITS -> sint i { if alive(i) then fire(i, dt); }
+
+    [2 sint] count;
+    [2 bool] holding;
+    for 0..<UNITS -> sint i {
+        if not alive(i) then continue;
+        count[units[i].team] += 1;
+        # -- a dead target is forgotten, and the unit may fire at anyone again
+        if units[i].target != -1 {
+            if not alive(units[i].target) { units[i].target = -1; units[i].only = false; }
+        }
+        data hq = units[i].team == 0 ? 0c"r" : 0c"b";
+        if tile(units[i].tx, units[i].ty) == hq and not units[i].moving then holding[units[i].team] = true;
+    }
+    for 0..<2 -> sint t {
+        if holding[t] { capture[t] += dt; } else { capture[t] = 0.0; }
+        if capture[t] >= CAPTURE or count[1 - t] == 0 { winner = t; state = OVER; }
+    }
+    if sel != -1 { if not alive(sel) then sel = -1; }
+
+    left -= dt;
+    if left <= 0.0 and state == State.RUN {
+        round_no += 1;
+        if live { begin_round(); } else { state = PLAN; left = ROUND; }
+    }
+}
+
+# -- ---- your orders ---------------------------------------------------------------
+proc can_order as () bool {
+    if sel == -1 or state == State.OVER then return false;
+    return live or state == State.PLAN;
+}
+
+proc set_act as (Act a) {
+    units[sel].act = a;
+    # -- firing on the move reaches less far: drop a goal that is now too far
+    flood(units[sel].tx, units[sel].ty);
+    if dist[units[sel].gy * COLS + units[sel].gx] > reach(sel) {
+        units[sel].gx = units[sel].tx;
+        units[sel].gy = units[sel].ty;
+    }
+}
+
+proc command as (sint n) {
+    if n == 5 {
+        if state == State.PLAN {
+            begin_round();
+        } else if state == State.OVER {
+            new_game();
+        } else if live {
+            state = PLAN;
+        }
+        return;
+    }
+    if n == 6 { live = not live; return; }
+    if n == 7 { new_game(); return; }
+    if not can_order() then return;
+    if n == 0 then set_act(MOVE);
+    if n == 1 then set_act(FIRE);
+    if n == 2 then set_act(INTERCEPT);
+    if n == 3 then units[sel].only = not units[sel].only;
+    if n == 4 then units[sel].shy = not units[sel].shy;
+}
+
+proc click as (r032 mx, r032 my) {
+    if mx >= 960.0 {
+        for 0..<8 -> sint b {
+            if mx >= 976.0 and mx < 1264.0 and my >= 176 + b * 34 and my < 206 + b * 34 then command(b);
+        }
+        return;
+    }
+    sint x = @(.reduce) cast(mx / TILE);
+    sint y = @(.reduce) cast(my / TILE);
+    if x < 0 or x >= COLS or y < 0 or y >= ROWS then return;
+
+    sint mine = unit_at(x, y, 0, sel);
+    if mine != -1 { sel = mine; return; }
+    if not can_order() then return;
+    sint foe = unit_at(x, y, 1, -1);
+    if foe != -1 {
+        if units[foe].seen {
+            units[sel].target = foe;
+            # -- no move ordered: go and get it
+            if units[sel].gx == units[sel].tx and units[sel].gy == units[sel].ty then units[sel].act = INTERCEPT;
+            return;
+        }
+    }
+    if units[sel].act == Act.INTERCEPT then units[sel].act = MOVE;
+    flood(units[sel].tx, units[sel].ty);
+    if dist[y * COLS + x] <= reach(sel) {
+        units[sel].gx = x;
+        units[sel].gy = y;
+    }
+}
+
+# -- ---- drawing ---------------------------------------------------------------------
+proc col as (sint r, sint g, sint b, sint a) {
+    sdl.SetRenderDrawColor(ren, cast(r), cast(g), cast(b), cast(a));
+}
+proc box as (r032 x, r032 y, r032 w, r032 h) {
+    sdl.FRect r = {x, y, w, h};
+    sdl.RenderFillRect(ren, ptrof(r));
+}
+proc text as (r032 x, r032 y, r032 s, @(.ro, .nullterm) Raw<^[data]> t) {
+    sdl.SetRenderScale(ren, s, s);
+    sdl.RenderDebugText(ren, x / s, y / s, t);
+    sdl.SetRenderScale(ren, 1.0, 1.0);
+}
+# -- every unit is one of these: 3 sides a triangle, 4 a square, 14 a circle
+proc ngon as (r032 x, r032 y, r032 r, sint n, r032 turn, sdl.FColor c) {
+    [42 sdl.Vertex] v;
+    for 0..<n -> sint i {
+        r032 a = turn + 6.2832 * i / n;
+        r032 b = turn + 6.2832 * (i + 1) / n;
+        v[i * 3].position = {x, y};
+        v[i * 3 + 1].position = {x + r * sdl.cosf(a), y + r * sdl.sinf(a)};
+        v[i * 3 + 2].position = {x + r * sdl.cosf(b), y + r * sdl.sinf(b)};
+        for 0..<3 -> sint k { v[i * 3 + k].color = c; }
+    }
+    sdl.RenderGeometry(ren, 0, ptrof(v[0]), n * 3, 0, 0);
+}
+proc shape as (sint kind, r032 x, r032 y, r032 r, sdl.FColor c) {
+    if kind == INF then ngon(x, y, r * 0.8, 14, 0.0, c);
+    if kind == RECON then ngon(x, y, r, 3, -1.5708, c);
+    if kind == TANK then ngon(x, y, r * 1.1, 4, 0.7854, c);
+    if kind == ARTY then ngon(x, y, r, 4, 0.0, c);
+}
+proc mid as (r032 t) r032 then return (t + 0.5) * TILE;
+
+proc act_col as (sint i) {
+    if units[i].act == Act.MOVE then col(255, 255, 255, 200);
+    if units[i].act == Act.FIRE then col(255, 170, 40, 220);
+    if units[i].act == Act.INTERCEPT then col(255, 60, 200, 220);
+}
+
+proc draw_map as () {
+    if sel != -1 then flood(units[sel].tx, units[sel].ty);
+    for 0..<ROWS -> sint y {
+        for 0..<COLS -> sint x {
+            data t = tile(x, y);
+            r032 px = x * TILE;
+            r032 py = y * TILE;
+            col(96, 140, 80, 255);
+            if t == 0c"b" then col(50, 80, 170, 255);
+            if t == 0c"r" then col(170, 50, 50, 255);
+            box(px, py, 63.0, 63.0);
+            if t == 0c"f" then ngon(px + 32.0, py + 34.0, 30.0, 3, -1.5708, {0.13, 0.36, 0.16, 1.0});
+            if t == 0c"#" then ngon(px + 32.0, py + 40.0, 36.0, 3, -1.5708, {0.45, 0.42, 0.4, 1.0});
+            if t == 0c"b" or t == 0c"r" { col(255, 255, 255, 255); text(px + 16.0, py + 24.0, 2.0, @(.direct) ptrof("HQ" 0)); }
+            if not sees(0, x, y) { col(0, 0, 0, 110); box(px, py, 63.0, 63.0); }
+            if can_order() {
+                if units[sel].act != Act.INTERCEPT and dist[y * COLS + x] <= reach(sel) {
+                    col(120, 200, 255, 90);
+                    box(px + 2.0, py + 2.0, 59.0, 59.0);
+                }
+            }
+        }
+    }
+}
+
+proc draw_units as () {
+    for 0..<7 -> sint i {
+        if not alive(i) then continue;
+        act_col(i);
+        r032 x = mid(units[i].x);
+        r032 y = mid(units[i].y);
+        sint t = units[i].target;
+        if units[i].act != Act.INTERCEPT and (units[i].gx != units[i].tx or units[i].gy != units[i].ty) {
+            r032 gx = mid(units[i].gx);
+            r032 gy = mid(units[i].gy);
+            sdl.RenderLine(ren, x, y, gx, gy);
+            box(gx - 5.0, gy - 5.0, 10.0, 10.0);
+        }
+        if t != -1 {
+            col(255, 60, 200, 220);
+            r032 lx = mid(units[t].lx);
+            r032 ly = mid(units[t].ly);
+            if units[i].act == Act.INTERCEPT then sdl.RenderLine(ren, x, y, lx, ly);
+            sdl.FRect r = {lx - 28.0, ly - 28.0, 56.0, 56.0};
+            if i == sel or units[i].act == Act.INTERCEPT then sdl.RenderRect(ren, ptrof(r));
+        }
+    }
+    for 0..<UNITS -> sint i {
+        if not alive(i) then continue;
+        if units[i].team == 1 and not units[i].seen and state != State.OVER then continue;
+        r032 x = mid(units[i].x);
+        r032 y = mid(units[i].y);
+        if i == sel then shape(units[i].kind, x, y, 30.0, {1.0, 1.0, 1.0, 1.0});
+        sdl.FColor c = {0.25, 0.5, 1.0, 1.0};
+        if units[i].team == 1 then c = {1.0, 0.27, 0.22, 1.0};
+        shape(units[i].kind, x, y, 24.0, c);
+        col(0, 0, 0, 255);
+        box(x - 20.0, y + 23.0, 40.0, 5.0);
+        col(90, 255, 90, 255);
+        box(x - 20.0, y + 23.0, 0.4 * units[i].hp, 5.0);
+        # -- "seen": the enemy knows where this one is
+        if units[i].team == 0 and units[i].seen { col(255, 230, 60, 255); text(x + 16.0, y - 28.0, 2.0, @(.direct) ptrof("!" 0)); }
+        if units[i].fleeing { col(255, 255, 255, 255); text(x - 20.0, y - 32.0, 1.0, @(.direct) ptrof("RUN" 0)); }
+    }
+    for 0..<UNITS -> sint i {
+        if units[i].flash <= 0.0 or not alive(i) then continue;
+        sint t = units[i].shot;
+        col(255, 255, 120, 255);
+        for -1..1 -> sint k {
+            sdl.RenderLine(ren, mid(units[i].x) + k, mid(units[i].y), mid(units[t].x) + k, mid(units[t].y));
+        }
+        ngon(mid(units[t].x), mid(units[t].y), 12.0, 14, 0.0, {1.0, 0.9, 0.4, 0.8});
+    }
+}
+
+proc button as (sint n, bool on, @(.ro, .nullterm) Raw<^[data]> t) {
+    col(45, 50, 62, 255);
+    if on then col(40, 110, 190, 255);
+    box(976.0, 176 + n * 34, 288.0, 30.0);
+    col(255, 255, 255, 255);
+    text(984.0, 187 + n * 34, 1.0, t);
+}
+
+proc draw_panel as () {
+    col(24, 27, 34, 255);
+    box(960.0, 0.0, 320.0, 640.0);
+    col(255, 255, 255, 255);
+    if state == State.PLAN then text(976.0, 16.0, 2.0, @(.direct) ptrof("GIVE ORDERS" 0));
+    if state == State.RUN then text(976.0, 16.0, 2.0, @(.direct) ptrof("PLAYING OUT" 0));
+    if state == State.OVER {
+        if winner == 0 { text(976.0, 16.0, 2.0, @(.direct) ptrof("YOU WIN" 0)); }
+        else { text(976.0, 16.0, 2.0, @(.direct) ptrof("YOU LOSE" 0)); }
+    }
+    sdl.RenderDebugTextFormat(ren, 1184.0, 20.0, @(.direct) ptrof("round %d" 0), round_no);
+    col(255, 200, 60, 255);
+    box(976.0, 40.0, 288.0 * (left > 0.0 ? left : 0.0) / ROUND, 6.0);
+
+    sint act = -1;
+    bool only = false;
+    bool shy = false;
+    col(255, 255, 255, 255);
+    if sel == -1 {
+        text(976.0, 64.0, 1.0, @(.direct) ptrof("Click one of your (blue) units" 0));
+    } else {
+        sint k = units[sel].kind;
+        act = cast(units[sel].act);
+        only = units[sel].only;
+        shy = units[sel].shy;
+        if k == INF then text(976.0, 60.0, 2.0, @(.direct) ptrof("INFANTRY" 0));
+        if k == RECON then text(976.0, 60.0, 2.0, @(.direct) ptrof("RECON" 0));
+        if k == TANK then text(976.0, 60.0, 2.0, @(.direct) ptrof("TANK" 0));
+        if k == ARTY then text(976.0, 60.0, 2.0, @(.direct) ptrof("ARTILLERY" 0));
+        sint hp = @(.reduce) cast(units[sel].hp);
+        sdl.RenderDebugTextFormat(ren, 976.0, 84.0, @(.direct) ptrof("hp %d" 0), hp);
+        if k == INF then text(976.0, 100.0, 1.0, @(.direct) ptrof("Cheap shots, weak against tanks" 0));
+        if k == RECON then text(976.0, 100.0, 1.0, @(.direct) ptrof("Fast, sees far, beats infantry" 0));
+        if k == TANK then text(976.0, 100.0, 1.0, @(.direct) ptrof("Strong, sees little" 0));
+        if k == ARTY then text(976.0, 100.0, 1.0, @(.direct) ptrof("Long range, only fires standing" 0));
+        text(976.0, 124.0, 1.0, @(.direct) ptrof("Click a blue tile: go there" 0));
+        text(976.0, 138.0, 1.0, @(.direct) ptrof("Click an enemy: make it the target" 0));
+    }
+    text(976.0, 160.0, 1.0, @(.direct) ptrof("ORDER" 0));
+    button(0, act == 0, @(.direct) ptrof("1  Move (fast, holds fire)" 0));
+    button(1, act == 1, @(.direct) ptrof("2  Fire on the move (slower)" 0));
+    button(2, act == 2, @(.direct) ptrof("3  Intercept the target" 0));
+    button(3, only, @(.direct) ptrof("Q  Only attack the target" 0));
+    button(4, shy, @(.direct) ptrof("E  Retreat if discovered" 0));
+    button(5, state == State.PLAN, @(.direct) ptrof("SPACE  Go" 0));
+    button(6, live, @(.direct) ptrof("TAB  Live: no rounds, SPACE pauses" 0));
+    button(7, false, @(.direct) ptrof("N  New game" 0));
+
+    text(976.0, 464.0, 1.0, @(.direct) ptrof("Win: destroy all red, or stand on" 0));
+    text(976.0, 478.0, 1.0, @(.direct) ptrof("the red HQ for 5 seconds" 0));
+    text(976.0, 500.0, 1.0, @(.direct) ptrof("Forest: slow, hides, less damage" 0));
+    text(976.0, 514.0, 1.0, @(.direct) ptrof("!  = the enemy sees this unit" 0));
+    text(976.0, 528.0, 1.0, @(.direct) ptrof("Q with no target = hold fire" 0));
+    if capture[0] > 0.0 { col(80, 140, 255, 255); box(976.0, 560.0, 288.0 * capture[0] / CAPTURE, 12.0); text(976.0, 548.0, 1.0, @(.direct) ptrof("You are taking the red HQ" 0)); }
+    if capture[1] > 0.0 { col(255, 80, 60, 255); box(976.0, 596.0, 288.0 * capture[1] / CAPTURE, 12.0); text(976.0, 584.0, 1.0, @(.direct) ptrof("RED IS TAKING YOUR HQ" 0)); }
+}
+
+proc draw as () {
+    col(20, 24, 20, 255);
+    sdl.RenderClear(ren);
+    draw_map();
+    draw_units();
+    draw_panel();
+    sdl.RenderPresent(ren);
+}
+
+# -- ---- the loop -----------------------------------------------------------------------
+main {
+    if not sdl.Init(sdl.INIT_VIDEO) then return;
+    var win = sdl.CreateWindow(@(.direct) ptrof("RTW" 0), 1280, 640, 0);
+    if win == 0 then return;
+    var r = sdl.CreateRenderer(win, 0);
+    if r == 0 then return;
+    ren = r;
+    sdl.SetRenderVSync(ren, 1);
+    sdl.SetRenderDrawBlendMode(ren, sdl.BLENDMODE_BLEND);
+    new_game();
+
+    u064 last = sdl.GetTicks();
+    loop {
+        sdl.Event e;
+        loop sdl.PollEvent(ptrof(e)) {
+            if e._type == cast<u032>(sdl.EventType.EVENT_QUIT) then return;
+            if e._type == cast<u032>(sdl.EventType.EVENT_KEY_DOWN) {
+                var k = e.key.key;
+                if k == sdl.SDLK_ESCAPE then return;
+                if k == sdl.SDLK_1 then command(0);
+                if k == sdl.SDLK_2 then command(1);
+                if k == sdl.SDLK_3 then command(2);
+                if k == sdl.SDLK_Q then command(3);
+                if k == sdl.SDLK_E then command(4);
+                if k == sdl.SDLK_SPACE and not e.key.repeat then command(5);
+                if k == sdl.SDLK_TAB then command(6);
+                if k == sdl.SDLK_N then command(7);
+            }
+            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
+                if e.button.button == sdl.BUTTON_LEFT { click(e.button.x, e.button.y); } else { sel = -1; }
+            }
+        }
+        u064 now = sdl.GetTicks();
+        r032 dt = @(.reduce) r032(now - last) / 1000.0;
+        last = now;
+        if dt > 0.05 then dt = 0.05;
+        look(false);
+        if state == RUN then simulate(dt);
+        draw();
+        sdl.Delay(1);
+    }
+}

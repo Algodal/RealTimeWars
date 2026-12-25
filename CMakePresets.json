@@ -26,5 +26,8 @@
     { "name": "release",        "configurePreset": "release" },
     { "name": "static-debug",   "configurePreset": "static-debug" },
     { "name": "static-release", "configurePreset": "static-release" }
+  ],
+  "testPresets": [
+    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } }
   ]
 }

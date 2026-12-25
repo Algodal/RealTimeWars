@@ -1,0 +1,80 @@
+# -- The map: a grid of tiles. Rules only, no SDL.
+
+sint MAX_COLS as 64;
+sint MAX_ROWS as 64;
+
+type Tile as enum { NONE, PLAIN };    # -- NONE: outside the map
+
+type Map as struct {
+    sint cols, rows;
+    [64 [64 Tile]] tiles;    # -- tiles[y][x]
+};
+
+# -- make the map blank: cols x rows of plain
+proc clear as (^Map m, sint cols, sint rows) {
+    assert(cols > 0 and cols <= MAX_COLS and rows > 0 and rows <= MAX_ROWS, "map size");
+    m^.cols = cols;
+    m^.rows = rows;
+    for 0..<rows -> sint y {
+        for 0..<cols -> sint x { m^.tiles[y][x] = PLAIN; }
+    }
+}
+
+proc inside as (^Map m, sint x, sint y) bool {
+    return x >= 0 and y >= 0 and x < m^.cols and y < m^.rows;
+}
+
+proc tile_at as (^Map m, sint x, sint y) Tile {
+    if not inside(m, x, y) then return NONE;
+    return m^.tiles[y][x];
+}
+
+# export { MAX_COLS; MAX_ROWS; Tile; Map; clear; inside; tile_at; };
+
+# test "a blank map has the size asked for" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    assert(m.cols == 15);
+    assert(m.rows == 10);
+}
+
+# test "every tile of a blank map is plain" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    for 0..<10 -> sint y {
+        for 0..<15 -> sint x { assert(tile_at(ptrof(m), x, y) == Tile.PLAIN); }
+    }
+}
+
+# test "the corners are inside, one step past them is not" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    assert(inside(ptrof(m), 0, 0));
+    assert(inside(ptrof(m), 14, 9));
+    assert(not inside(ptrof(m), -1, 0));
+    assert(not inside(ptrof(m), 0, -1));
+    assert(not inside(ptrof(m), 15, 9));
+    assert(not inside(ptrof(m), 14, 10));
+}
+
+# test "outside the map there is no tile" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    assert(tile_at(ptrof(m), -1, 0) == Tile.NONE);
+    assert(tile_at(ptrof(m), 15, 0) == Tile.NONE);
+    assert(tile_at(ptrof(m), 0, 10) == Tile.NONE);
+}
+
+# test "clearing to a smaller map leaves nothing outside it" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    clear(ptrof(m), 5, 4);
+    assert(tile_at(ptrof(m), 4, 3) == Tile.PLAIN);
+    assert(tile_at(ptrof(m), 5, 3) == Tile.NONE);
+}
+
+# test "the largest map fits" in "map" {
+    Map m;
+    clear(ptrof(m), MAX_COLS, MAX_ROWS);
+    assert(tile_at(ptrof(m), MAX_COLS - 1, MAX_ROWS - 1) == Tile.PLAIN);
+}
