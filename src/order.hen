@@ -17,6 +17,7 @@ type Plan as struct {
 };
 
 type Orders as struct {
+    unit.Side side;       # -- whose units take orders now
     bool active;          # -- a unit is selected
     bool given;           # -- its order is given: the arrow no longer follows the cursor
     sint selected;        # -- which unit
@@ -165,7 +166,7 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
         return;
     }
     o^.active = false;
-    if u != unit.NOBODY then pick(o, us, gs, m, u);
+    if u != unit.NOBODY and us^.all[u].side == o^.side then pick(o, us, gs, m, u);
 }
 
 # -- hand the selection to another unit of the group. Not once a tile is pinned:
@@ -863,4 +864,22 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(us.all[2].route.count == 3);
     undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     for 0..<3 -> sint i { assert(us.all[i].route.count == 1); }
+}
+
+# test "only units of the side giving orders can be selected" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(not o.active);
+    o.side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(not o.active);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(o.active and o.selected == 1);
 }

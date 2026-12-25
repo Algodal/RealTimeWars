@@ -64,10 +64,22 @@ situation. **(Decided; the list is To test)**
 
 | Passive | Behaviour | Status |
 |---|---|---|
-| Stay put | does not move | To test |
+| Stay put | does not move and does not fight | To test |
 | Retaliate | if attacked, fights back; flees if unable to fight or badly damaged | To test |
 | Recover | if attacked, takes cover, hides and waits for instructions | To test |
 | Ambush | stays hidden and holds fire until an enemy is close, then strikes first. Unlike search and destroy, it waits and never goes looking | To test |
+
+How they work now **(To test)**:
+- A unit with an order carries it out and does not react. A unit without one reacts, once a round.
+- Chosen in the unit's menu or with 1 to 4. New units retaliate. A group has one passive command:
+  choosing it for a member sets it for all, and a unit that joins takes it over.
+- Until there are weapons, an enemy that is carrying out an order and comes within 2 tiles counts as
+  attacking. Nobody is hurt yet. Fleeing when badly damaged waits for health; hiding waits for
+  visibility.
+- Recover runs, within its own movement, to the free tile farthest from the attacker.
+- Ambush strikes at any enemy within 2 tiles, even one standing still. The one struck then reacts.
+- There are two sides, blue and red, and no enemy AI. F2 switches the side being commanded. This is a
+  testing aid for the debug mode, not for the released game.
 
 ### Direct commands (To test)
 
@@ -226,14 +238,16 @@ The game loop comes first, as small as possible.
 | 4 | Path arrow and exact routes | done |
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
-| 7 | Passive commands, starting with stay put | |
+| 7 | One unit against one enemy: passive commands | in review |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
-| 9 | Debug mode | |
-| 10 | Terrain, saved maps, developer map editor | |
-| 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
-| 12 | Winning and losing, enemy AI | |
-| 13 | Fuel, food, maintenance, bases: one at a time | |
-| 14 | Campaign, then the player map editor | |
+| 9 | One against one: direct commands, targeting and moving; interrupted paths | next |
+| 10 | Terrain | |
+| 11 | Hiding and visibility | |
+| 12 | Battles: a basic machine gun, attack, health; then a test of them on terrain | |
+| 13 | Debug mode, saved maps, developer map editor | |
+| 14 | Winning and losing, enemy AI | |
+| 15 | Fuel, food, maintenance, bases: one at a time | |
+| 16 | Campaign, then the player map editor | |
 
 Art and sound can arrive at any point.
 

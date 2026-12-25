@@ -41,10 +41,12 @@ to the test list in `CMakeLists.txt`.
 | Left click a lit tile | give the order; on the unit itself, stay |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
-| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader |
+| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, and its passive command |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
-| Space | play the round: every unit carries out its order |
+| 1, 2, 3, 4 | passive command: stay put, retaliate, recover, ambush |
+| F2 | command the other side (for testing, there is no enemy AI yet) |
+| Space | play the round: every unit carries out its order, and those without one react |
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
@@ -59,6 +61,7 @@ to the test list in `CMakeLists.txt`.
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
+| `src/passive.hen` | passive commands: what a unit without an order does (rules, no SDL) |
 | `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |

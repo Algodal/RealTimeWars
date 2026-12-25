@@ -1,0 +1,302 @@
+# -- Passive commands: what a unit does in a round when it has no order of its
+# -- own. Rules only, no SDL.
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./group" as group;
+
+# -- until there are weapons, an enemy that is carrying out an order and comes
+# -- this near, in tiles as walked, counts as attacking
+sint CONTACT as 2;
+
+# -- a group is one unit: all its members get the same passive command
+proc choose as (^unit.Units us, ^group.Groups gs, sint u, unit.Passive p) {
+    for 0..<us^.count -> sint i {
+        if i == u or group.together(gs, i, u) then us^.all[i].passive = p;
+    }
+}
+
+# -- a round begins: note who has an order. They follow it and do not react
+proc begin as (^unit.Units us) {
+    for 0..<us^.count -> sint i {
+        us^.all[i].ordered = us^.all[i].route.count > 1;
+        us^.all[i].reacted = false;
+        us^.all[i].target = unit.NOBODY;
+    }
+}
+
+proc apart as (^unit.Units us, sint a, sint b) sint {
+    return steps(us^.all[a].x, us^.all[a].y, us^.all[b].x, us^.all[b].y);
+}
+
+proc steps as (sint ax, sint ay, sint bx, sint by) sint {
+    sint dx = ax - bx;
+    sint dy = ay - by;
+    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+}
+
+# -- the nearest enemy this unit has to react to, or NOBODY: one that attacks it,
+# -- or, in ambush, any that is near
+proc foe_of as (^unit.Units us, sint u) sint {
+    sint best = unit.NOBODY;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == us^.all[u].side or apart(us, i, u) > CONTACT then continue;
+        if not us^.all[i].ordered and us^.all[i].target != u and us^.all[u].passive != unit.Passive.AMBUSH then continue;
+        if best == unit.NOBODY or apart(us, i, u) < apart(us, best, u) then best = i;
+    }
+    return best;
+}
+
+# -- a unit stands there or is going there
+proc used as (^unit.Units us, sint x, sint y, sint but) bool {
+    for 0..<us^.count -> sint i {
+        if i == but then continue;
+        map.Cell end = path.last(ptrof(us^.all[i].route));
+        if (us^.all[i].x == x and us^.all[i].y == y) or (end.x == x and end.y == y) then return true;
+    }
+    return false;
+}
+
+# -- the route to the free tile farthest from the enemy, the shortest of those
+proc retreat as (^unit.Units us, ^map.Map m, sint u, sint foe) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Reach r;
+    path.explore(ptrof(r), m, me^.x, me^.y, me^.move);
+    map.Cell best = {me^.x, me^.y};
+    sint far = apart(us, u, foe);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.can_reach(ptrof(r), x, y) or used(us, x, y, u) then continue;
+            sint d = steps(x, y, us^.all[foe].x, us^.all[foe].y);
+            if d < far or (d == far and r.spent[y][x] >= r.spent[best.y][best.x]) then continue;
+            far = d;
+            best = {x, y};
+        }
+    }
+    return path.shortest(ptrof(r), m, best.x, best.y);
+}
+
+proc say as (^unit.Unit u, unit.Says what) {
+    u^.says = what;
+    u^.alert = unit.ALERT;
+}
+
+# -- every unit without an order reacts, once a round, when it has to. One that
+# -- strikes makes the other react in turn. True when somebody did
+proc react as (^unit.Units us, ^map.Map m) bool {
+    bool any = false;
+    bool more = true;
+    loop more {
+        more = false;
+        for 0..<us^.count -> sint i {
+            ^unit.Unit u = ptrof(us^.all[i]);
+            if u^.ordered or u^.reacted then continue;
+            sint foe = foe_of(us, i);
+            if foe == unit.NOBODY then continue;
+            u^.reacted = true;
+            more = true;
+            any = true;
+            if u^.passive == unit.Passive.STAY then say(u, HOLDS);
+            if u^.passive == unit.Passive.RETALIATE { u^.target = foe; say(u, FIGHTS); }
+            if u^.passive == unit.Passive.AMBUSH    { u^.target = foe; say(u, STRIKES); }
+            if u^.passive == unit.Passive.RECOVER   { u^.route = retreat(us, m, i, foe); say(u, COVERS); }
+        }
+    }
+    return any;
+}
+
+# export { CONTACT; choose; begin; react; };
+
+# test "stay put: attacked, it does not move or fight" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.STAY;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[1].says == unit.Says.HOLDS and us.all[1].alert > 0.0);
+    assert(us.all[1].route.count == 1 and us.all[1].target == unit.NOBODY);
+}
+
+# test "retaliate: attacked, it fights back from where it is" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[1].says == unit.Says.FIGHTS and us.all[1].alert > 0.0);
+    assert(us.all[1].route.count == 1 and us.all[1].target == 0);
+}
+
+# test "recover: attacked, it gets as far away as it can" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.RECOVER;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[1].says == unit.Says.COVERS and us.all[1].alert > 0.0);
+    map.Cell end = path.last(ptrof(us.all[1].route));
+    assert(us.all[1].target == unit.NOBODY and us.all[1].route.count == 4);
+    assert(steps(end.x, end.y, 4, 5) == 5);
+}
+
+# test "recover: in a corner with nowhere better it stays" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.RECOVER;
+    us.all[0].x = 1; us.all[0].y = 1; us.all[0].route = path.start(1, 1);
+    us.all[1].x = 0; us.all[1].y = 0; us.all[1].route = path.start(0, 0);
+    us.all[1].move = 1;
+    us.all[0].ordered = true;
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[1].route.count == 1);
+}
+
+# test "recover: it never ends on a tile that is used" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.RECOVER;
+    us.all[1].move = 1;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 4);
+    us.all[2].side = unit.Side.RED;
+    us.all[3].side = unit.Side.RED;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    react(ptrof(us), ptrof(m));
+    map.Cell end = path.last(ptrof(us.all[1].route));
+    assert(end.x == 6 and end.y == 6);
+}
+
+# test "ambush: it strikes first, at an enemy that only stands there" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.AMBUSH;
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[1].says == unit.Says.STRIKES and us.all[1].alert > 0.0);
+    assert(us.all[1].target == 0);
+    assert(us.all[0].says == unit.Says.FIGHTS and us.all[0].alert > 0.0);
+    assert(us.all[0].target == 1);    # -- struck, the other reacts
+}
+
+# test "a unit with an order does not react" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.AMBUSH;
+    us.all[0].passive = unit.Passive.RECOVER;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(us.all[0].alert == 0.0 and us.all[0].route.count == 2);
+}
+
+# test "two that stand near each other leave each other alone" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    begin(ptrof(us));
+    assert(not react(ptrof(us), ptrof(m)));
+    assert(us.all[0].alert == 0.0 and us.all[1].alert == 0.0);
+}
+
+# test "an enemy too far away is no attack" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].passive = unit.Passive.AMBUSH;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(not react(ptrof(us), ptrof(m)));
+}
+
+# test "its own side is no enemy" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].side = unit.Side.BLUE;
+    us.all[1].passive = unit.Passive.AMBUSH;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(not react(ptrof(us), ptrof(m)));
+}
+
+# test "it reacts once a round, and again in the next" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+    assert(not react(ptrof(us), ptrof(m)));
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 6};
+    begin(ptrof(us));
+    assert(react(ptrof(us), ptrof(m)));
+}
+
+# test "choosing for a member is choosing for its group" in "passive" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].side = unit.Side.BLUE;
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    group.Groups gs;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    choose(ptrof(us), ptrof(gs), 1, RECOVER);
+    assert(us.all[0].passive == unit.Passive.RECOVER and us.all[1].passive == unit.Passive.RECOVER);
+    assert(us.all[2].passive == unit.Passive.RETALIATE);
+}

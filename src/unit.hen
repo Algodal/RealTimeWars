@@ -6,13 +6,29 @@ sint MAX_UNITS as 64;
 sint MOVE as 3;       # -- as Advance Wars infantry
 sint NOBODY as -1;    # -- no unit
 
+r032 ALERT as 3.0;    # -- seconds an alert is shown
+
+type Side as enum { BLUE, RED };
+
+# -- what it does when it has no order: nothing; fight back; get away; strike first
+type Passive as enum { STAY, RETALIATE, RECOVER, AMBUSH };
+
+# -- what the alert over its head tells: about its group, then about its passive command
+type Says as enum { LEFT, BACK, HOLDS, FIGHTS, COVERS, STRIKES };
+
 type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
     path.Path route;  # -- its order, from the tile it is on. One cell: stay
     r032 alert;       # -- seconds left of the alert over its head
-    bool back;        # -- the alert says it is back in its group, not that it left
+    Says says;        # -- what the alert tells
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
+    Side side;
+    Passive passive;
+    # -- for the round being played
+    bool ordered;     # -- it has an order, and does not react
+    bool reacted;     # -- its passive command has acted already
+    sint target;      # -- the enemy it attacks, or NOBODY
 };
 
 type Units as struct {
@@ -26,6 +42,8 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     if us^.count == MAX_UNITS or not map.inside(m, x, y) then return NOBODY;
     if unit_at(us, x, y) != NOBODY then return NOBODY;
     us^.all[us^.count] = {x, y, MOVE, path.start(x, y)};
+    us^.all[us^.count].passive = RETALIATE;
+    us^.all[us^.count].target = NOBODY;
     us^.count += 1;
     return us^.count - 1;
 }
@@ -45,7 +63,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { calm; MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
+# export { ALERT; Side; Passive; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;
