@@ -4,7 +4,7 @@
 # import module "./view" as view;
 # import module "./unit" as unit;
 
-r032 GAP as 1.0;    # -- the grid line between two tiles
+r032 GAP as 2.0;    # -- the grid line between two tiles
 
 proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
     for 0..<m^.rows -> sint y {

@@ -32,13 +32,23 @@ The Hen toolchain is `HEN_ROOT` in `CMakePresets.json` (an unpacked Hen package)
 `ctest --preset debug` runs the `# test` blocks of every rules module. A new rules module is added
 to the test list in `CMakeLists.txt`.
 
+## Controls
+
+| Input | Does |
+|---|---|
+| Left click | select a unit; elsewhere, select nobody |
+| Mouse wheel | zoom toward the cursor |
+| WASD, arrows, middle-mouse drag | move the map |
+| F11 | fullscreen on and off |
+| Esc | quit |
+
 ## Source
 
 | File | What it does |
 |---|---|
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |
-| `src/view.hen` | pixels to tiles and back (no SDL) |
+| `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |
 | `src/main.hen` | the window and the main loop |
 
