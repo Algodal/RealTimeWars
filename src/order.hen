@@ -81,6 +81,14 @@ proc click as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
     if u != unit.NOBODY then pick(o, us, m, u);
 }
 
+# -- hand the selection to another unit of the group. Not once a tile is pinned:
+# -- that route would be lost
+proc switch_to as (^Orders o, ^unit.Units us, ^map.Map m, sint u) bool {
+    if not o^.active or u == o^.selected or (o^.pins > 0 and not o^.given) then return false;
+    pick(o, us, m, u);
+    return true;
+}
+
 # -- pin the route as far as x, y and draw on from there. With no movement left,
 # -- this was the last tile: the order is given
 proc pin as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
@@ -112,7 +120,7 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     loosen(o, us, m);
 }
 
-# export { Orders; hover; click; pin; undo; let_go; };
+# export { Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -459,4 +467,22 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
     assert(us.all[b].route.count == 3);
     assert(us.all[a].route.count == 1);
+}
+
+# test "the selection is handed to another unit, but not in the middle of an exact route" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);
+    Orders o;
+    assert(not switch_to(ptrof(o), ptrof(us), ptrof(m), b));    # -- nobody is selected
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    assert(switch_to(ptrof(o), ptrof(us), ptrof(m), b));
+    assert(o.active and o.selected == b and o.arrow.count == 1);
+    assert(us.all[a].route.count == 1);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    assert(not switch_to(ptrof(o), ptrof(us), ptrof(m), a));
+    assert(o.selected == b and o.pins == 1);
 }

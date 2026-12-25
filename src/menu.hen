@@ -1,0 +1,147 @@
+# -- The menu a right click opens on a unit: what it offers and where. No SDL.
+# import module "./map" as map;
+# import module "./unit" as unit;
+# import module "./group" as group;
+
+r032 WIDTH  as 400.0;    # -- pixels on the 1920 x 1080 screen
+r032 HEIGHT as 44.0;     # -- of one item
+sint MOST   as 10;       # -- items at most; groups to join past that are left out
+
+type Action as enum { MOVE, CREATE, JOIN, LEAVE, LEAD };
+
+type Item as struct {
+    Action act;
+    sint group;    # -- the group to join
+    bool on;       # -- off: shown grey, and does nothing
+};
+
+type Menu as struct {
+    bool open;
+    sint unit;     # -- whose menu it is
+    r032 x, y;     # -- its top left corner
+    sint count;
+    [MOST Item] items;
+};
+
+proc put as (^Menu m, Action act, sint g, bool on) {
+    m^.items[m^.count] = {act, g, on};
+    m^.count += 1;
+}
+
+# -- list what a unit can do. What it cannot do now is there too, but off
+proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
+    m^.unit = u;
+    m^.count = 0;
+    bool grouped = group.group_of(gs, u) != group.NONE;
+    put(m, MOVE, group.NONE, true);
+    put(m, CREATE, group.NONE, not grouped);
+    for 0..<group.MAX_GROUPS -> sint g {
+        if m^.count < MOST - 2 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
+    }
+    if m^.count == 2 then put(m, JOIN, group.NONE, false);    # -- no group to join
+    put(m, LEAVE, group.NONE, grouped);
+    put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
+}
+
+# -- open it at a pixel, moved so that all of it is on the screen
+proc show as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u, r032 px, r032 py, r032 screen_w, r032 screen_h) {
+    fill(m, gs, us, u);
+    m^.open = true;
+    m^.x = px;
+    m^.y = py;
+    if px + WIDTH > screen_w then m^.x = screen_w - WIDTH;
+    if py + HEIGHT * m^.count > screen_h then m^.y = screen_h - HEIGHT * m^.count;
+}
+
+# -- the item under a pixel, or -1
+proc item_at as (^Menu m, r032 px, r032 py) sint {
+    if not m^.open or px < m^.x or px >= m^.x + WIDTH or py < m^.y then return -1;
+    for 0..<m^.count -> sint i {
+        if py < m^.y + HEIGHT * (i + 1) then return i;
+    }
+    return -1;
+}
+
+# -- the first item that does this and is on, or -1: for the keyboard
+proc find as (^Menu m, Action act) sint {
+    for 0..<m^.count -> sint i {
+        if m^.items[i].act == act and m^.items[i].on then return i;
+    }
+    return -1;
+}
+
+# export { WIDTH; HEIGHT; Action; Item; Menu; fill; show; item_at; find; };
+
+# test "a unit alone can move or make a group" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    group.Groups gs;
+    Menu n;
+    fill(ptrof(n), ptrof(gs), ptrof(us), 0);
+    assert(n.count == 5);
+    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), CREATE) == 1);
+    assert(find(ptrof(n), JOIN) == -1 and find(ptrof(n), LEAVE) == -1 and find(ptrof(n), LEAD) == -1);
+}
+
+# test "every group near enough is offered" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 12, 5);
+    group.Groups gs;
+    Menu n;
+    for 1..<4 -> sint i { group.create(ptrof(gs), i); }
+    fill(ptrof(n), ptrof(gs), ptrof(us), 0);
+    assert(n.count == 6);    # -- groups 0 and 1, not the far one
+    assert(n.items[2].group == 0 and n.items[3].group == 1);
+    assert(find(ptrof(n), JOIN) == 2);
+}
+
+# test "a leader can leave but not lead again; a member can do both" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    group.Groups gs;
+    Menu n;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    fill(ptrof(n), ptrof(gs), ptrof(us), 0);
+    assert(find(ptrof(n), LEAVE) != -1 and find(ptrof(n), LEAD) == -1 and find(ptrof(n), CREATE) == -1);
+    fill(ptrof(n), ptrof(gs), ptrof(us), 1);
+    assert(find(ptrof(n), LEAVE) != -1 and find(ptrof(n), LEAD) != -1 and find(ptrof(n), JOIN) == -1);
+}
+
+# test "the menu stays on the screen" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    group.Groups gs;
+    Menu n;
+    show(ptrof(n), ptrof(gs), ptrof(us), 0, 1900.0, 1070.0, 1920.0, 1080.0);
+    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 5);
+    show(ptrof(n), ptrof(gs), ptrof(us), 0, 300.0, 200.0, 1920.0, 1080.0);
+    assert(n.x == 300.0 and n.y == 200.0);
+}
+
+# test "the item under the cursor" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    group.Groups gs;
+    Menu n;
+    assert(item_at(ptrof(n), 0.0, 0.0) == -1);    # -- closed
+    show(ptrof(n), ptrof(gs), ptrof(us), 0, 300.0, 200.0, 1920.0, 1080.0);
+    assert(item_at(ptrof(n), 301.0, 201.0) == 0);
+    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 4.5) == 4);
+    assert(item_at(ptrof(n), 299.0, 201.0) == -1);
+    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 5.5) == -1);
+}

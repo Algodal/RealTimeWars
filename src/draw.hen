@@ -6,6 +6,8 @@
 # import module "./unit" as unit;
 # import module "./order" as order;
 # import module "./round" as round;
+# import module "./group" as group;
+# import module "./menu" as menu;
 
 sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
@@ -34,14 +36,31 @@ proc circle as (^sdl.Renderer ren, r032 x, r032 y, r032 radius, sdl.FColor c) {
     sdl.RenderGeometry(ren, 0, ptrof(v[0]), SIDES * 3, 0, 0);
 }
 
-# -- placeholder: a unit is a blue circle, with a white ring when selected
-proc draw_units as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint selected) {
+# -- a unit in no group is blue; every group has its own shade
+sint SHADES as 6;
+[SHADES sdl.FColor] shades = {
+    {0.45, 0.30, 0.85, 1.0}, {0.10, 0.60, 0.70, 1.0}, {0.85, 0.40, 0.75, 1.0},
+    {0.15, 0.25, 0.55, 1.0}, {0.55, 0.62, 0.95, 1.0}, {0.40, 0.45, 0.50, 1.0}
+};
+proc shade as (^group.Groups gs, sint u) sdl.FColor {
+    sint g = group.group_of(gs, u);
+    if g == group.NONE then return {0.22, 0.45, 0.9, 1.0};
+    return shades[g - g / SHADES * SHADES];
+}
+
+# -- placeholder: a unit is a circle. The active unit has a thick white ring, the
+# -- rest of its group a thin one. A leader has a gold dot
+proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     for 0..<us^.count -> sint i {
         round.Spot s = round.spot(us, i);
         r032 x = v.x + (s.x + 0.5) * v.tile;
         r032 y = v.y + (s.y + 0.5) * v.tile;
-        if i == selected then circle(ren, x, y, v.tile * 0.42, {1.0, 1.0, 1.0, 1.0});
-        circle(ren, x, y, v.tile * 0.34, {0.22, 0.45, 0.9, 1.0});
+        if o^.active {
+            if i == o^.selected { circle(ren, x, y, v.tile * 0.43, {1.0, 1.0, 1.0, 1.0}); }
+            else if group.together(gs, i, o^.selected) { circle(ren, x, y, v.tile * 0.38, {1.0, 1.0, 1.0, 1.0}); }
+        }
+        circle(ren, x, y, v.tile * 0.34, shade(gs, i));
+        if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
     }
 }
 
@@ -104,11 +123,49 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r) {
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
 }
 
-# -- draw everything; false when it could not be shown
-proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^round.Round r, view.View v, map.Cell hover) bool {
+proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, r032 mx, r032 my) {
+    if not n^.open then return;
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
+    sdl.FRect back = {n^.x, n^.y, menu.WIDTH, menu.HEIGHT * n^.count};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sint under = menu.item_at(n, mx, my);
+    for 0..<n^.count -> sint i {
+        r032 y = n^.y + menu.HEIGHT * i;
+        bool on = n^.items[i].on;
+        if i == under and on {
+            sdl.SetRenderDrawColor(ren, 50, 110, 190, 255);
+            sdl.FRect bar = {n^.x, y, menu.WIDTH, menu.HEIGHT};
+            sdl.RenderFillRect(ren, ptrof(bar));
+        }
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        if not on then sdl.SetRenderDrawColor(ren, 105, 110, 118, 255);
+        r032 x = n^.x + 16.0;
+        r032 key = n^.x + menu.WIDTH - 32.0;
+        y += 14.0;
+        menu.Action act = n^.items[i].act;
+        if act == menu.Action.MOVE   { text(ren, x, y, 2.0, @(.direct) ptrof("Move" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("M" 0)); }
+        if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
+        if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
+        if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
+        if act == menu.Action.JOIN {
+            text(ren, x, y, 2.0, @(.direct) ptrof("Add to group" 0));
+            if not on { text(ren, key, y, 2.0, @(.direct) ptrof("J" 0)); continue; }
+            # -- the group's shade shows which one it is; the key joins the first
+            circle(ren, x + 222.0, y + 7.0, 13.0, shades[n^.items[i].group - n^.items[i].group / SHADES * SHADES]);
+            if menu.find(n, JOIN) == i then text(ren, key, y, 2.0, @(.direct) ptrof("J" 0));
+        }
+    }
+}
+
+# -- a frame is begin, board, then panels
+proc begin as (^sdl.Renderer ren) {
     sdl.SetRenderDrawBlendMode(ren, sdl.BLENDMODE_BLEND);
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
+}
+
+# -- the map and what is on it
+proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
     draw_map(ren, m, v, hover);
     if o^.active and not o^.given then draw_reach(ren, m, us, o, v);
     # -- orders already given are pale; the arrow being drawn is bright
@@ -126,9 +183,13 @@ proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
             circle(ren, view.left_of(v, c.x) + v.tile / 2.0, view.top_of(v, c.y) + v.tile / 2.0, v.tile * 0.13, {1.0, 1.0, 1.0, 1.0});
         }
     }
-    draw_units(ren, us, v, o^.active ? o^.selected : unit.NOBODY);
-    draw_round(ren, r);
-    return sdl.RenderPresent(ren);
+    draw_units(ren, us, o, gs, v);
 }
 
-# export { frame; };
+# -- what lies on top of the map
+proc panels as (^sdl.Renderer ren, ^round.Round r, ^menu.Menu n, r032 mx, r032 my) {
+    draw_round(ren, r);
+    draw_menu(ren, n, mx, my);
+}
+
+# export { begin; board; panels; };
