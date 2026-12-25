@@ -5,6 +5,8 @@ sint MAX_ROWS as 64;
 
 type Tile as enum { NONE, PLAIN };    # -- NONE: outside the map
 
+type Cell as struct { sint x, y; };    # -- a place on the map
+
 type Map as struct {
     sint cols, rows;
     [64 [64 Tile]] tiles;    # -- tiles[y][x]
@@ -29,7 +31,7 @@ proc tile_at as (^Map m, sint x, sint y) Tile {
     return m^.tiles[y][x];
 }
 
-# export { MAX_COLS; MAX_ROWS; Tile; Map; clear; inside; tile_at; };
+# export { MAX_COLS; MAX_ROWS; Tile; Cell; Map; clear; inside; tile_at; };
 
 # test "a blank map has the size asked for" in "map" {
     Map m;

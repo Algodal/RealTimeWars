@@ -36,7 +36,10 @@ to the test list in `CMakeLists.txt`.
 
 | Input | Does |
 |---|---|
-| Left click | select a unit; elsewhere, select nobody |
+| Left click a unit | select it: the tiles it can reach light up |
+| Move the mouse | draw its arrow, tile by tile |
+| Left click a lit tile | give the order; on the unit itself, stay |
+| Left click elsewhere, right click | cancel |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F11 | fullscreen on and off |
@@ -47,6 +50,8 @@ to the test list in `CMakeLists.txt`.
 | File | What it does |
 |---|---|
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
+| `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
+| `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |
 | `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |

@@ -30,6 +30,9 @@ All **Decided**.
 
 - As in Advance Wars, an arrow follows the cursor tile by tile, so the player sees and chooses the
   exact route. It is never just a straight line to the goal.
+- Moving back along the arrow shortens it. A route longer than the unit can move becomes the shortest
+  one. A left click gives the order, a right click cancels. The first unit moves 3 tiles, as Advance
+  Wars infantry. **(To test)**
 - During play, events may stop a unit or divert its path.
 
 ### Ending a round (Decided)
@@ -84,6 +87,9 @@ March rules:
 - Zoom, in tiles across the screen: 20 x 11 to start, 13 x 7 closest, 40 x 22 farthest, or the whole
   map if that is sooner. The wheel zooms toward the cursor. **(Decided)**
 - WASD, the arrow keys or a middle-mouse drag move the map. **(Decided)**
+- One unit stands on one tile. Its picture may be taller than the tile, as buildings and mountains are
+  in Advance Wars. A few special things, such as a boss or a large base, could cover several tiles.
+  **(Proposed)**
 - Art at 128 x 128 pixels a tile is sharp at 1080p; 4K needs about 256 x 256. **(Proposed)**
 - Maps can be larger than the screen, up to 64 x 64 tiles. The test map is 30 x 20. **(Decided)**
 

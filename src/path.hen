@@ -1,0 +1,240 @@
+# -- Where a unit can go, and the route the player draws. Rules only, no SDL.
+# import module "./map" as map;
+
+sint MAX_STEPS  as 32;
+sint CANNOT     as 9999;    # -- the cost of a tile that cannot be entered
+
+# -- a route: cells[0] is where the unit stands, cells[count - 1] where it ends
+type Path as struct {
+    sint count;
+    [33 map.Cell] cells;
+};
+
+# -- what it costs to walk to each tile; CANNOT when it is too far
+type Reach as struct {
+    [64 [64 sint]] spent;    # -- spent[y][x]
+};
+
+proc start as (sint x, sint y) Path {
+    Path p;
+    p.count = 1;
+    p.cells[0] = {x, y};
+    return p;
+}
+
+proc last as (^Path p) map.Cell then return p^.cells[p^.count - 1];
+
+# -- what it costs to step onto a tile
+proc cost as (^map.Map m, sint x, sint y) sint {
+    if map.tile_at(m, x, y) == map.Tile.PLAIN then return 1;
+    return CANNOT;
+}
+
+# -- the cost of the whole route
+proc length as (^Path p, ^map.Map m) sint {
+    sint sum = 0;
+    for 1..<p^.count -> sint i { sum += cost(m, p^.cells[i].x, p^.cells[i].y); }
+    return sum;
+}
+
+# -- find every tile within move of x, y
+proc explore as (^Reach r, ^map.Map m, sint x, sint y, sint move) {
+    for 0..<map.MAX_ROWS -> sint i { r^.spent[i] = CANNOT; }
+    r^.spent[y][x] = 0;
+    # -- spread one step further each time round, until nothing gets cheaper
+    bool more = true;
+    loop more {
+        more = false;
+        for 0..<m^.rows -> sint ty {
+            for 0..<m^.cols -> sint tx {
+                sint best = r^.spent[ty][tx];
+                if tx > 0           and r^.spent[ty][tx - 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx - 1] + cost(m, tx, ty);
+                if tx < m^.cols - 1 and r^.spent[ty][tx + 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx + 1] + cost(m, tx, ty);
+                if ty > 0           and r^.spent[ty - 1][tx] + cost(m, tx, ty) < best then best = r^.spent[ty - 1][tx] + cost(m, tx, ty);
+                if ty < m^.rows - 1 and r^.spent[ty + 1][tx] + cost(m, tx, ty) < best then best = r^.spent[ty + 1][tx] + cost(m, tx, ty);
+                if best < r^.spent[ty][tx] and best <= move { r^.spent[ty][tx] = best; more = true; }
+            }
+        }
+    }
+}
+
+proc can_reach as (^Reach r, sint x, sint y) bool {
+    if x < 0 or y < 0 or x >= map.MAX_COLS or y >= map.MAX_ROWS then return false;
+    return r^.spent[y][x] != CANNOT;
+}
+
+# -- the cheapest route to a tile the unit can reach: walk back from it, always
+# -- to the cheapest neighbour, then turn the list around
+proc shortest as (^Reach r, ^map.Map m, sint x, sint y) Path {
+    assert(can_reach(r, x, y), "no route to a tile out of reach");
+    Path back = start(x, y);
+    loop r^.spent[last(ptrof(back)).y][last(ptrof(back)).x] > 0 {
+        map.Cell here = last(ptrof(back));
+        map.Cell next = here;
+        for 0..<4 -> sint k {
+            sint nx = here.x + (k == 0 ? 1 : 0) - (k == 1 ? 1 : 0);
+            sint ny = here.y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
+            if not map.inside(m, nx, ny) then continue;
+            if r^.spent[ny][nx] < r^.spent[next.y][next.x] then next = {nx, ny};
+        }
+        back.cells[back.count] = next;
+        back.count += 1;
+    }
+    Path p;
+    p.count = back.count;
+    for 0..<back.count -> sint i { p.cells[i] = back.cells[back.count - 1 - i]; }
+    return p;
+}
+
+# -- the arrow follows the cursor to x, y: back along itself, or on from its end,
+# -- one tile at a time even when the cursor skipped some. A route longer than
+# -- move becomes the shortest one. Out of reach, the arrow stays as it is
+proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
+    if not can_reach(r, x, y) then return;
+    for 0..<p^.count -> sint i {
+        if p^.cells[i].x == x and p^.cells[i].y == y { p^.count = i + 1; return; }
+    }
+    loop last(p).x != x or last(p).y != y {
+        map.Cell next = last(p);
+        sint dx = x - next.x;
+        sint dy = y - next.y;
+        if dx * dx >= dy * dy { next.x += dx > 0 ? 1 : -1; } else { next.y += dy > 0 ? 1 : -1; }
+
+        bool crossed = false;
+        for 0..<p^.count -> sint i {
+            if p^.cells[i].x == next.x and p^.cells[i].y == next.y { p^.count = i + 1; crossed = true; break; }
+        }
+        if crossed then continue;
+
+        if p^.count > MAX_STEPS or length(p, m) + cost(m, next.x, next.y) > move {
+            p^ = shortest(r, m, x, y);
+            return;
+        }
+        p^.cells[p^.count] = next;
+        p^.count += 1;
+    }
+}
+
+# export { MAX_STEPS; Path; Reach; start; last; length; explore; can_reach; shortest; follow; };
+
+# test "a unit reaches a diamond of tiles" in "reach" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    sint n = 0;
+    for 0..<10 -> sint y {
+        for 0..<15 -> sint x { if can_reach(ptrof(r), x, y) then n += 1; }
+    }
+    assert(n == 25);    # -- 1 + 4 + 8 + 12
+    assert(can_reach(ptrof(r), 10, 5));
+    assert(can_reach(ptrof(r), 8, 7));
+    assert(not can_reach(ptrof(r), 11, 5));
+    assert(not can_reach(ptrof(r), 9, 7));
+}
+
+# test "the map's edge stops it" in "reach" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 0, 0, 3);
+    assert(can_reach(ptrof(r), 3, 0));
+    assert(not can_reach(ptrof(r), -1, 0));
+    assert(not can_reach(ptrof(r), 0, 64));
+}
+
+# test "tiles that cannot be entered are walked around" in "reach" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    m.tiles[5][8] = map.Tile.NONE;    # -- a hole beside the unit
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 4);
+    assert(not can_reach(ptrof(r), 8, 5));
+    assert(can_reach(ptrof(r), 9, 5));
+    Path p = shortest(ptrof(r), ptrof(m), 9, 5);
+    assert(p.count == 5);
+    assert(length(ptrof(p), ptrof(m)) == 4);
+}
+
+# test "the shortest route starts at the unit and has no gaps" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = shortest(ptrof(r), ptrof(m), 9, 6);
+    assert(p.count == 4);
+    assert(p.cells[0].x == 7 and p.cells[0].y == 5);
+    assert(last(ptrof(p)).x == 9 and last(ptrof(p)).y == 6);
+    for 1..<p.count -> sint i {
+        sint dx = p.cells[i].x - p.cells[i - 1].x;
+        sint dy = p.cells[i].y - p.cells[i - 1].y;
+        assert(dx * dx + dy * dy == 1);
+    }
+}
+
+# test "the arrow keeps the route the cursor takes" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = start(7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);    # -- one tile away, by three steps
+    assert(p.count == 4);
+    assert(p.cells[1].x == 7 and p.cells[1].y == 6);
+    assert(p.cells[2].x == 8 and p.cells[2].y == 6);
+    assert(p.cells[3].x == 8 and p.cells[3].y == 5);
+}
+
+# test "going back along the arrow shortens it" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = start(7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
+    assert(p.count == 2);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 5);
+    assert(p.count == 1);
+}
+
+# test "a route that gets too long becomes the shortest" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = start(7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 5);    # -- would be 4 steps
+    assert(p.count == 3);
+    assert(last(ptrof(p)).x == 9 and last(ptrof(p)).y == 5);
+}
+
+# test "a cursor that skips a tile keeps the route so far" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = start(7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 6);    # -- a fast mouse jumped over 8, 6
+    assert(p.count == 4);
+    assert(p.cells[1].x == 7 and p.cells[1].y == 6);
+    assert(p.cells[2].x == 8 and p.cells[2].y == 6);
+}
+
+# test "the arrow stays when the cursor is out of reach" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    Path p = start(7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 3, 14, 9);
+    assert(p.count == 2);
+}

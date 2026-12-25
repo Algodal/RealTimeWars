@@ -2,11 +2,13 @@
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
 # import module "./map" as map;
 # import module "./view" as view;
+# import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./order" as order;
 
 r032 GAP as 2.0;    # -- the grid line between two tiles
 
-proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
+proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, map.Cell hover) {
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
             sdl.SetRenderDrawColor(ren, 122, 178, 92, 255);
@@ -40,11 +42,58 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint selecte
     }
 }
 
-proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, view.View v, view.Cell hover, sint selected) {
+# -- the tiles the selected unit can reach
+proc draw_reach as (^sdl.Renderer ren, ^map.Map m, ^path.Reach r, view.View v) {
+    sdl.SetRenderDrawColor(ren, 90, 170, 255, 120);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.can_reach(r, x, y) then continue;
+            sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
+            sdl.RenderFillRect(ren, ptrof(t));
+        }
+    }
+}
+
+# -- an arrow along a route, from middle to middle of its tiles
+proc draw_route as (^sdl.Renderer ren, ^path.Path p, view.View v, sdl.FColor c) {
+    if p^.count < 2 then return;
+    r032 half = v.tile * 0.1;    # -- half the line's width
+    sdl.SetRenderDrawColorFloat(ren, c.r, c.g, c.b, c.a);
+    for 1..<p^.count -> sint i {
+        r032 ax = view.left_of(v, p^.cells[i - 1].x) + v.tile / 2.0;
+        r032 ay = view.top_of(v, p^.cells[i - 1].y) + v.tile / 2.0;
+        r032 bx = view.left_of(v, p^.cells[i].x) + v.tile / 2.0;
+        r032 by = view.top_of(v, p^.cells[i].y) + v.tile / 2.0;
+        sdl.FRect line = {(ax < bx ? ax : bx) - half, (ay < by ? ay : by) - half,
+                          sdl.fabsf(bx - ax) + half * 2.0, sdl.fabsf(by - ay) + half * 2.0};
+        sdl.RenderFillRect(ren, ptrof(line));
+        if i < p^.count - 1 then continue;
+        # -- the head, pointing the way of the last step
+        r032 dx = (bx - ax) / v.tile;
+        r032 dy = (by - ay) / v.tile;
+        r032 size = v.tile * 0.28;
+        [3 sdl.Vertex] head;
+        head[0].position = {bx + dx * size * 1.3, by + dy * size * 1.3};
+        head[1].position = {bx - dy * size, by + dx * size};
+        head[2].position = {bx + dy * size, by - dx * size};
+        for 0..<3 -> sint k { head[k].color = c; }
+        sdl.RenderGeometry(ren, 0, ptrof(head[0]), 3, 0, 0);
+    }
+}
+
+proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
+    sdl.SetRenderDrawBlendMode(ren, sdl.BLENDMODE_BLEND);
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
     draw_map(ren, m, v, hover);
-    draw_units(ren, us, v, selected);
+    if o^.active then draw_reach(ren, m, ptrof(o^.reach), v);
+    # -- orders already given are pale; the arrow being drawn is bright
+    for 0..<us^.count -> sint i {
+        if o^.active and i == o^.selected then continue;
+        draw_route(ren, ptrof(us^.all[i].route), v, {1.0, 0.86, 0.62, 1.0});
+    }
+    if o^.active then draw_route(ren, ptrof(o^.arrow), v, {0.95, 0.35, 0.2, 1.0});
+    draw_units(ren, us, v, o^.active ? o^.selected : unit.NOBODY);
     sdl.RenderPresent(ren);
 }
 
