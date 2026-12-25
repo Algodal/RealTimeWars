@@ -284,7 +284,7 @@ proc main as () s032 {
         last = now;
         if dt > 0.05 then dt = 0.05;
         bool playing = game.running;
-        round.advance(ptrof(game), ptrof(units), dt);
+        round.advance(ptrof(game), ptrof(units), ptrof(field), dt);
         if playing and not game.running then group.settle(ptrof(groups), ptrof(units));
         unit.calm(ptrof(units), dt);
         move_camera(dt);

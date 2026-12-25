@@ -246,6 +246,48 @@ proc draw_fire as (^sdl.Renderer ren, r032 x, r032 y, r032 size, unit.Fire f) {
     if f == unit.Fire.AMBUSH   then word(ren, x, y, size, 6, @(.direct) ptrof("ambush" 0));
 }
 
+# -- a thin red line of dots from a unit to its target, and crosshairs on the target.
+# -- Crosshairs too on an enemy under the cursor that a click would target
+proc draw_targets as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
+    sint under = unit.unit_at(us, hover.x, hover.y);
+    if o^.active and not o^.given and under != unit.NOBODY {
+        if us^.all[under].side != o^.side then crosshairs(ren, round.spot(us, under), v);
+    }
+    for 0..<us^.count -> sint i {
+        if us^.all[i].chase == unit.NOBODY then continue;
+        round.Spot a = round.spot(us, i);
+        round.Spot b = round.spot(us, us^.all[i].chase);
+        crosshairs(ren, b, v);
+        r032 dots = 4.0 * (sdl.fabsf(b.x - a.x) + sdl.fabsf(b.y - a.y));
+        r032 k = 1.0;
+        loop k < dots {
+            r032 x = v.x + (a.x + (b.x - a.x) * k / dots + 0.5) * v.tile;
+            r032 y = v.y + (a.y + (b.y - a.y) * k / dots + 0.5) * v.tile;
+            sdl.FRect dot = {x - 3.0, y - 3.0, 6.0, 6.0};
+            sdl.RenderFillRect(ren, ptrof(dot));
+            k += 1.0;
+        }
+    }
+}
+
+proc crosshairs as (^sdl.Renderer ren, round.Spot s, view.View v) {
+    r032 x = v.x + (s.x + 0.5) * v.tile;
+    r032 y = v.y + (s.y + 0.5) * v.tile;
+    r032 size = v.tile * 0.46;
+    r032 long = v.tile * 0.2;
+    sdl.SetRenderDrawColor(ren, 200, 20, 20, 255);
+    for 0..<4 -> sint k {
+        r032 sx = k == 0 or k == 3 ? -1.0 : 1.0;    # -- a corner at each side
+        r032 sy = k < 2 ? -1.0 : 1.0;
+        r032 cx = x + sx * size;
+        r032 cy = y + sy * size;
+        sdl.FRect across = {sx > 0.0 ? cx - long : cx, cy - 2.5, long, 5.0};
+        sdl.FRect down = {cx - 2.5, sy > 0.0 ? cy - long : cy, 5.0, long};
+        sdl.RenderFillRect(ren, ptrof(across));
+        sdl.RenderFillRect(ren, ptrof(down));
+    }
+}
+
 # -- a line from a unit to the one it shoots at: red for its attack, orange for its
 # -- shot back, a little to the side so that both can be seen
 proc draw_shots as (^sdl.Renderer ren, ^unit.Units us, view.View v) {
@@ -292,6 +334,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
             circle(ren, view.left_of(v, c.x) + v.tile / 2.0, view.top_of(v, c.y) + v.tile / 2.0, v.tile * 0.13, {1.0, 1.0, 1.0, 1.0});
         }
     }
+    draw_targets(ren, us, o, v, hover);
     draw_shots(ren, us, v);
     draw_units(ren, us, o, gs, v);
     draw_alerts(ren, us, o, v);

@@ -101,6 +101,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
     for 0..<us^.count -> sint i {
         if i != u and not group.together(gs, i, u) then continue;
         us^.all[i].route = path.start(us^.all[i].x, us^.all[i].y);
+        us^.all[i].chase = unit.NOBODY;
     }
 }
 
@@ -124,8 +125,21 @@ proc give as (^Orders o, ^unit.Units us) {
     put_pin(o);
     for 0..<o^.plan.count -> sint i {
         us^.all[o^.plan.who[i]].route = o^.plan.routes[i];
+        us^.all[o^.plan.who[i]].chase = unit.NOBODY;
     }
     o^.given = true;
+}
+
+# -- the order is to target an enemy: the unit and its group chase and attack it,
+# -- round after round. A route begun is dropped
+proc aim as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe) {
+    clear(us, gs, o^.selected);
+    o^.pins = 0;
+    o^.pinned = path.start(us^.all[o^.selected].x, us^.all[o^.selected].y);
+    o^.arrow = o^.pinned;
+    make_plan(o, us, gs, m);
+    give(o, us);
+    for 0..<o^.plan.count -> sint i { us^.all[o^.plan.who[i]].chase = foe; }
 }
 
 # -- select a unit. One that has an order shows it, ready to be undone
@@ -136,6 +150,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     o^.pins = 0;
     o^.pinned = path.start(us^.all[u].x, us^.all[u].y);
     loosen(o, us, gs, m);
+    if us^.all[u].chase != unit.NOBODY { aim(o, us, gs, m, us^.all[u].chase); return; }
     if us^.all[u].route.count < 2 then return;
     o^.arrow = us^.all[u].route;
     make_plan(o, us, gs, m);
@@ -151,13 +166,18 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     make_plan(o, us, gs, m);
 }
 
-# -- select a unit, or give the selected one its order: go to x, y. On the unit
+# -- select a unit, or give the selected one its order: target the enemy on x, y,
+# -- however far, or go to x, y. On the unit
 # -- itself the order is to stay. A tile another unit is on or going to is
 # -- refused: no other unit can be selected while this one still needs its order.
 # -- Out of reach, or once the order is given, a click lets go of the unit
 proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
     bool other = u != unit.NOBODY and u != o^.selected and not group.together(gs, u, o^.selected);
+    if o^.active and not o^.given and u != unit.NOBODY and us^.all[u].side != o^.side {
+        aim(o, us, gs, m, u);
+        return;
+    }
     if o^.active and not o^.given and other then return;
     if o^.active and not o^.given and path.can_reach(ptrof(o^.reach), x, y) {
         if group.taken(gs, us, x, y, o^.selected) then return;
@@ -882,4 +902,59 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(not o.active);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
     assert(o.active and o.selected == 1);
+}
+
+# test "a click on an enemy, however far, makes it the target" in "target" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 18, 8);
+    us.all[1].side = unit.Side.RED;
+    group.Groups gs;
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 18, 8);
+    assert(o.given and us.all[0].chase == 1 and us.all[0].route.count == 1);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[0].chase == unit.NOBODY and o.active and not o.given);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    assert(us.all[0].chase == unit.NOBODY and us.all[0].route.count == 2);
+}
+
+# test "a unit picked again still has its target, until it is undone" in "target" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    group.Groups gs;
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    let_go(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(o.active and o.given and us.all[0].chase == 1);
+    clear(ptrof(us), ptrof(gs), 0);
+    assert(us.all[0].chase == unit.NOBODY);
+}
+
+# test "the target is for the whole group, and drops a route begun" in "target" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[2].side = unit.Side.RED;
+    group.Groups gs;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 6);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    for 0..<2 -> sint i { assert(us.all[i].chase == 2 and us.all[i].route.count == 1); }
+    assert(o.pinned.count == 1 and o.pins == 1);
 }
