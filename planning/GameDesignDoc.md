@@ -79,8 +79,13 @@ March rules:
 
 - The game is for PC; a typical laptop screen is the base. **(Decided)**
 - 15 x 10 tiles is what Advance Wars 2 shows on the GBA. On a PC it looks small. **(Tried: too small)**
-- Zoom the map in and out. **(To test)**
-- Maps larger than the screen, with scrolling. **(Later)**
+- The game is drawn as 1920 x 1080 and scaled to the window. It always keeps its 16:9 shape; bars fill
+  what is left over. The window can be resized, opens maximized, and F11 is fullscreen. **(To test)**
+- Zoom, in tiles across the screen: 20 x 11 to start, 13 x 7 closest, 40 x 22 farthest, or the whole
+  map if that is sooner. The wheel zooms toward the cursor. **(To test)**
+- WASD, the arrow keys or a middle-mouse drag move the map. **(To test)**
+- Art at 128 x 128 pixels a tile is sharp at 1080p; 4K needs about 256 x 256. **(Proposed)**
+- Maps can be larger than the screen, up to 64 x 64 tiles. The test map is 30 x 20. **(To test)**
 
 | Feature | Status |
 |---|---|
@@ -178,17 +183,18 @@ The game loop comes first, as small as possible.
 |---|---|---|
 | 1 | Blank map | done |
 | 2 | One unit, selectable | done |
-| 3 | Path arrow | |
-| 4 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
-| 5 | Passive commands, starting with stay put | |
-| 6 | Several units with their own commands, moving at once | |
-| 7 | Group commands | |
-| 8 | Debug mode | |
-| 9 | Terrain, saved maps, developer map editor | |
-| 10 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
-| 11 | Winning and losing, enemy AI | |
-| 12 | Fuel, food, maintenance, bases: one at a time | |
-| 13 | Campaign, then the player map editor | |
+| 3 | Camera: window, zoom, moving the map | in review |
+| 4 | Path arrow | |
+| 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
+| 6 | Passive commands, starting with stay put | |
+| 7 | Several units with their own commands, moving at once | |
+| 8 | Group commands | |
+| 9 | Debug mode | |
+| 10 | Terrain, saved maps, developer map editor | |
+| 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
+| 12 | Winning and losing, enemy AI | |
+| 13 | Fuel, food, maintenance, bases: one at a time | |
+| 14 | Campaign, then the player map editor | |
 
 Art and sound can arrive at any point.
 
