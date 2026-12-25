@@ -44,6 +44,12 @@ proc has as (^Path p, sint x, sint y) bool {
     return false;
 }
 
+# -- the unit has reached the second tile: forget the first
+proc drop_first as (^Path p) {
+    for 1..<p^.count -> sint i { p^.cells[i - 1] = p^.cells[i]; }
+    p^.count -= 1;
+}
+
 # -- put more on the end of p; more starts on the tile where p ends
 proc join as (^Path p, ^Path more) {
     for 1..<more^.count -> sint i {
@@ -137,7 +143,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     }
 }
 
-# export { MAX_STEPS; Path; Reach; start; last; length; has; join; explore; explore_past; can_reach; shortest; follow; };
+# export { MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;

@@ -89,6 +89,9 @@ proc pin as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
     loosen(o, us, m);
 }
 
+# -- let go of the unit; an arrow whose order was not given is dropped
+proc let_go as (^Orders o) { o^.active = false; }
+
 # -- take back the last pin, and the order if it was given; with none, deselect
 proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     if not o^.active then return;
@@ -102,7 +105,7 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     loosen(o, us, m);
 }
 
-# export { Orders; hover; click; pin; undo; };
+# export { Orders; hover; click; pin; undo; let_go; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;

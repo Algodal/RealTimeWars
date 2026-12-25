@@ -44,6 +44,9 @@ All **Decided**.
   attacks. This holds for every command, patrol and search and destroy included.
 - A unit that has completed its actions is done. When all units are done, the round is over.
 
+- Space plays the round. Units glide 3 tiles a second, and no orders are taken until it is over.
+  An arrow drawn but not clicked is not an order. **(To test)**
+
 ## 3. Commands
 
 ### Passive commands

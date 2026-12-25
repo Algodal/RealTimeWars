@@ -9,7 +9,8 @@ sint NOBODY as -1;    # -- no unit
 type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
-    path.Path route;  # -- its order: where to go. One cell: stay
+    path.Path route;  # -- its order, from the tile it is on. One cell: stay
+    r032 along;       # -- how far it is to the route's next tile, 0 to 1
 };
 
 type Units as struct {
