@@ -64,16 +64,19 @@ proc hover as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
 }
 
 # -- select a unit, or give the selected one its order: go to x, y. On the unit
-# -- itself the order is to stay. Out of reach, or once the order is given, a click
-# -- lets go of the unit and selects the one clicked, if any
+# -- itself the order is to stay. Another unit clicked is selected instead, and a
+# -- tile another unit is going to is refused. Out of reach, or once the order is
+# -- given, a click lets go of the unit
 proc click as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
-    if o^.active and not o^.given and path.can_reach(ptrof(o^.reach), x, y) {
+    sint u = unit.unit_at(us, x, y);
+    bool other = u != unit.NOBODY and u != o^.selected;
+    if o^.active and not o^.given and not other and path.can_reach(ptrof(o^.reach), x, y) {
+        if unit.taken(us, x, y, o^.selected) then return;
         hover(o, us, m, x, y);
         give(o, us);
         return;
     }
     o^.active = false;
-    sint u = unit.unit_at(us, x, y);
     if u != unit.NOBODY then pick(o, us, m, u);
 }
 
@@ -84,7 +87,10 @@ proc pin as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
     if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
     hover(o, us, m, x, y);
     if o^.loose.count < 2 then return;    # -- pinned here already
-    if path.length(ptrof(o^.arrow), m) >= us^.all[o^.selected].move { give(o, us); return; }
+    if path.length(ptrof(o^.arrow), m) >= us^.all[o^.selected].move {
+        if not unit.taken(us, x, y, o^.selected) then give(o, us);
+        return;
+    }
     put_pin(o);
     loosen(o, us, m);
 }
@@ -319,5 +325,116 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     assert(o.given);
+    assert(us.all[a].route.count == 1);
+}
+
+# test "clicking another unit selects it, and gives no order" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    assert(o.active and not o.given and o.selected == b);
+    assert(us.all[a].route.count == 1);
+}
+
+# test "each unit keeps its own order" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 3);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 7);
+    assert(us.all[a].route.count == 3);
+    assert(us.all[b].route.count == 3);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    assert(o.selected == a and o.given);
+}
+
+# test "a unit passes through another" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
+    assert(us.all[a].route.count == 3);
+    assert(us.all[a].route.cells[1].x == 8);
+    assert(us.all[b].route.count == 1);
+}
+
+# test "a tile another unit is going to cannot be chosen" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    assert(o.active and not o.given and o.selected == b);
+    assert(us.all[b].route.count == 1);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    assert(us.all[b].route.count == 2);
+}
+
+# test "a route may be pinned on another unit but not end there" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    assert(o.pins == 1 and not o.given);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
+    assert(us.all[a].route.count == 3);
+}
+
+# test "the pin that uses up the movement needs a free tile" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 7);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    pin(ptrof(o), ptrof(us), ptrof(m), 7, 7);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 7);
+    assert(o.pins == 2 and not o.given);
+    pin(ptrof(o), ptrof(us), ptrof(m), 6, 7);
+    assert(o.given);
+    assert(us.all[a].route.count == 4);
+    assert(us.all[b].route.count == 3);
+}
+
+# test "after undo the tile is free again" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    assert(us.all[b].route.count == 3);
     assert(us.all[a].route.count == 1);
 }

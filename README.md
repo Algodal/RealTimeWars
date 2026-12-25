@@ -38,6 +38,7 @@ to the test list in `CMakeLists.txt`.
 |---|---|
 | Left click a unit | select it: the tiles it can reach light up |
 | Move the mouse | draw its arrow, tile by tile |
+| Left click another unit | select that one instead |
 | Left click a lit tile | give the order; on the unit itself, stay |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click | undo: the order, then each fixed tile, then the selection |

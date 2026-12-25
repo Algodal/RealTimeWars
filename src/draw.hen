@@ -44,26 +44,27 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint selecte
     }
 }
 
-# -- the tiles the selected unit can reach
-proc draw_reach as (^sdl.Renderer ren, ^map.Map m, ^path.Reach r, view.View v) {
+# -- the tiles the selected unit can be sent to
+proc draw_reach as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v) {
     sdl.SetRenderDrawColor(ren, 90, 170, 255, 120);
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(r, x, y) then continue;
+            if not path.can_reach(ptrof(o^.reach), x, y) or unit.taken(us, x, y, o^.selected) then continue;
             sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
             sdl.RenderFillRect(ren, ptrof(t));
         }
     }
 }
 
-# -- an arrow along a route, from middle to middle of its tiles
-proc draw_route as (^sdl.Renderer ren, ^path.Path p, view.View v, sdl.FColor c) {
+# -- an arrow along a route, from where the unit is now, through the middle of its tiles
+proc draw_route as (^sdl.Renderer ren, ^path.Path p, round.Spot from, view.View v, sdl.FColor c) {
     if p^.count < 2 then return;
     r032 half = v.tile * 0.1;    # -- half the line's width
     sdl.SetRenderDrawColorFloat(ren, c.r, c.g, c.b, c.a);
     for 1..<p^.count -> sint i {
         r032 ax = view.left_of(v, p^.cells[i - 1].x) + v.tile / 2.0;
         r032 ay = view.top_of(v, p^.cells[i - 1].y) + v.tile / 2.0;
+        if i == 1 { ax = v.x + (from.x + 0.5) * v.tile; ay = v.y + (from.y + 0.5) * v.tile; }
         r032 bx = view.left_of(v, p^.cells[i].x) + v.tile / 2.0;
         r032 by = view.top_of(v, p^.cells[i].y) + v.tile / 2.0;
         sdl.FRect line = {(ax < bx ? ax : bx) - half, (ay < by ? ay : by) - half,
@@ -71,8 +72,8 @@ proc draw_route as (^sdl.Renderer ren, ^path.Path p, view.View v, sdl.FColor c) 
         sdl.RenderFillRect(ren, ptrof(line));
         if i < p^.count - 1 then continue;
         # -- the head, pointing the way of the last step
-        r032 dx = (bx - ax) / v.tile;
-        r032 dy = (by - ay) / v.tile;
+        r032 dx = p^.cells[i].x - p^.cells[i - 1].x;
+        r032 dy = p^.cells[i].y - p^.cells[i - 1].y;
         r032 size = v.tile * 0.28;
         [3 sdl.Vertex] head;
         head[0].position = {bx + dx * size * 1.3, by + dy * size * 1.3};
@@ -107,14 +108,14 @@ proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
     draw_map(ren, m, v, hover);
-    if o^.active and not o^.given then draw_reach(ren, m, ptrof(o^.reach), v);
+    if o^.active and not o^.given then draw_reach(ren, m, us, o, v);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
         if o^.active and i == o^.selected then continue;
-        draw_route(ren, ptrof(us^.all[i].route), v, {1.0, 0.86, 0.62, 1.0});
+        draw_route(ren, ptrof(us^.all[i].route), round.spot(us, i), v, {1.0, 0.86, 0.62, 1.0});
     }
     if o^.active {
-        draw_route(ren, ptrof(o^.arrow), v, {0.95, 0.35, 0.2, 1.0});
+        draw_route(ren, ptrof(o^.arrow), round.spot(us, o^.selected), v, {0.95, 0.35, 0.2, 1.0});
         # -- a white dot on every pinned tile, but not under the arrow's head
         for 1..<o^.pins + 1 -> sint i {
             sint end = i < o^.pins ? o^.before[i] : o^.pinned.count;

@@ -30,7 +30,10 @@ main {
     sdl.SetRenderLogicalPresentation(ren, SCREEN_W, SCREEN_H, sdl.RendererLogicalPresentation.LOGICAL_PRESENTATION_LETTERBOX);
 
     map.clear(ptrof(field), COLS, ROWS);
+    unit.add(ptrof(units), ptrof(field), 13, 9);
     unit.add(ptrof(units), ptrof(field), 14, 9);
+    unit.add(ptrof(units), ptrof(field), 14, 11);
+    unit.add(ptrof(units), ptrof(field), 17, 8);
 
     view.View v = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
     r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
