@@ -37,6 +37,7 @@ to the test list in `CMakeLists.txt`.
 | File | What it does |
 |---|---|
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
+| `src/unit.hen` | the units on the map (rules, no SDL) |
 | `src/view.hen` | pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |
 | `src/main.hen` | the window and the main loop |

@@ -43,7 +43,7 @@ hen_game(rtw
 
 # --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
 enable_testing()
-foreach(m map view)
+foreach(m map view unit)
     add_test(NAME ${m} COMMAND "${HENC}" --test "${CMAKE_SOURCE_DIR}/src/${m}.hen")
 endforeach()
 

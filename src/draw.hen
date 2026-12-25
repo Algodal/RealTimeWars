@@ -2,6 +2,7 @@
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
 # import module "./map" as map;
 # import module "./view" as view;
+# import module "./unit" as unit;
 
 r032 GAP as 1.0;    # -- the grid line between two tiles
 
@@ -16,10 +17,34 @@ proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
     }
 }
 
-proc frame as (^sdl.Renderer ren, ^map.Map m, view.View v, view.Cell hover) {
+proc circle as (^sdl.Renderer ren, r032 x, r032 y, r032 radius, sdl.FColor c) {
+    [72 sdl.Vertex] v;    # -- 24 triangles around the middle
+    for 0..<24 -> sint i {
+        r032 a = 6.2832 * i / 24.0;
+        r032 b = 6.2832 * (i + 1) / 24.0;
+        v[i * 3].position = {x, y};
+        v[i * 3 + 1].position = {x + radius * sdl.cosf(a), y + radius * sdl.sinf(a)};
+        v[i * 3 + 2].position = {x + radius * sdl.cosf(b), y + radius * sdl.sinf(b)};
+        for 0..<3 -> sint k { v[i * 3 + k].color = c; }
+    }
+    sdl.RenderGeometry(ren, 0, ptrof(v[0]), 72, 0, 0);
+}
+
+# -- placeholder: a unit is a blue circle, with a white ring when selected
+proc draw_units as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint selected) {
+    for 0..<us^.count -> sint i {
+        r032 x = view.left_of(v, us^.all[i].x) + v.tile / 2.0;
+        r032 y = view.top_of(v, us^.all[i].y) + v.tile / 2.0;
+        if i == selected then circle(ren, x, y, v.tile * 0.42, {1.0, 1.0, 1.0, 1.0});
+        circle(ren, x, y, v.tile * 0.34, {0.22, 0.45, 0.9, 1.0});
+    }
+}
+
+proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, view.View v, view.Cell hover, sint selected) {
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
     draw_map(ren, m, v, hover);
+    draw_units(ren, us, v, selected);
     sdl.RenderPresent(ren);
 }
 

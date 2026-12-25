@@ -177,7 +177,7 @@ The game loop comes first, as small as possible.
 | # | Goal | State |
 |---|---|---|
 | 1 | Blank map | done |
-| 2 | One unit, selectable | next |
+| 2 | One unit, selectable | in review |
 | 3 | Path arrow | |
 | 4 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
 | 5 | Passive commands, starting with stay put | |

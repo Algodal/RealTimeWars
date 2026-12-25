@@ -1,0 +1,78 @@
+# -- The units on the map. Rules only, no SDL.
+# import module "./map" as map;
+
+sint MAX_UNITS as 64;
+sint NOBODY as -1;    # -- no unit
+
+type Unit as struct {
+    sint x, y;        # -- the tile it is on
+};
+
+type Units as struct {
+    sint count;
+    [64 Unit] all;    # -- a unit is known by its index here
+};
+
+# -- put a new unit on a tile. NOBODY if the tile is taken or outside the map,
+# -- or there is no room for more units
+proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
+    if us^.count == MAX_UNITS or not map.inside(m, x, y) then return NOBODY;
+    if unit_at(us, x, y) != NOBODY then return NOBODY;
+    us^.all[us^.count] = {x, y};
+    us^.count += 1;
+    return us^.count - 1;
+}
+
+# -- the unit on a tile, or NOBODY
+proc unit_at as (^Units us, sint x, sint y) sint {
+    for 0..<us^.count -> sint i {
+        if us^.all[i].x == x and us^.all[i].y == y then return i;
+    }
+    return NOBODY;
+}
+
+# export { MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
+
+# test "a unit is found on its tile and nowhere else" in "unit" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Units us;
+    sint a = add(ptrof(us), ptrof(m), 3, 4);
+    assert(a != NOBODY);
+    assert(us.count == 1);
+    assert(unit_at(ptrof(us), 3, 4) == a);
+    assert(unit_at(ptrof(us), 4, 3) == NOBODY);
+}
+
+# test "an empty map has no units" in "unit" {
+    Units us;
+    assert(unit_at(ptrof(us), 0, 0) == NOBODY);
+}
+
+# test "one unit to a tile" in "unit" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Units us;
+    sint a = add(ptrof(us), ptrof(m), 3, 4);
+    assert(add(ptrof(us), ptrof(m), 3, 4) == NOBODY);
+    assert(us.count == 1);
+    assert(unit_at(ptrof(us), 3, 4) == a);
+}
+
+# test "no unit outside the map" in "unit" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Units us;
+    assert(add(ptrof(us), ptrof(m), 15, 0) == NOBODY);
+    assert(add(ptrof(us), ptrof(m), 0, -1) == NOBODY);
+    assert(us.count == 0);
+}
+
+# test "no more units than there is room for" in "unit" {
+    map.Map m;
+    map.clear(ptrof(m), 64, 64);
+    Units us;
+    for 0..<MAX_UNITS -> sint i { assert(add(ptrof(us), ptrof(m), i, 0) == i); }
+    assert(add(ptrof(us), ptrof(m), 0, 1) == NOBODY);
+    assert(us.count == MAX_UNITS);
+}
