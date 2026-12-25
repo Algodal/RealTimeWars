@@ -12,15 +12,62 @@
 sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
 
+# -- placeholders: every terrain has its own colour and a simple picture
 proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, map.Cell hover) {
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
+            map.Tile t = map.tile_at(m, x, y);
             sdl.SetRenderDrawColor(ren, 122, 178, 92, 255);
-            if x == hover.x and y == hover.y then sdl.SetRenderDrawColor(ren, 178, 222, 130, 255);
+            if t == map.Tile.ROAD then sdl.SetRenderDrawColor(ren, 172, 168, 158, 255);
+            if t == map.Tile.FOREST then sdl.SetRenderDrawColor(ren, 86, 142, 70, 255);
+            if t == map.Tile.MOUNTAIN then sdl.SetRenderDrawColor(ren, 168, 146, 108, 255);
+            if t == map.Tile.MARSH then sdl.SetRenderDrawColor(ren, 112, 142, 112, 255);
             sdl.FRect r = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
+            sdl.RenderFillRect(ren, ptrof(r));
+            draw_terrain(ren, t, r.x, r.y, v.tile);
+            if x != hover.x or y != hover.y then continue;
+            sdl.SetRenderDrawColor(ren, 255, 255, 200, 90);
             sdl.RenderFillRect(ren, ptrof(r));
         }
     }
+}
+
+proc draw_terrain as (^sdl.Renderer ren, map.Tile t, r032 x, r032 y, r032 size) {
+    if t == map.Tile.FOREST {
+        circle(ren, x + size * 0.24, y + size * 0.28, size * 0.19, {0.16, 0.38, 0.16, 1.0});
+        circle(ren, x + size * 0.70, y + size * 0.24, size * 0.17, {0.13, 0.33, 0.14, 1.0});
+        circle(ren, x + size * 0.28, y + size * 0.74, size * 0.17, {0.13, 0.33, 0.14, 1.0});
+        circle(ren, x + size * 0.74, y + size * 0.72, size * 0.20, {0.16, 0.38, 0.16, 1.0});
+    }
+    if t == map.Tile.MOUNTAIN {
+        triangle(ren, x + size * 0.50, y + size * 0.08, size * 0.42, size * 0.80, {0.42, 0.33, 0.25, 1.0});
+        triangle(ren, x + size * 0.50, y + size * 0.08, size * 0.14, size * 0.26, {0.95, 0.95, 0.95, 1.0});
+    }
+    if t == map.Tile.MARSH {
+        sdl.SetRenderDrawColor(ren, 70, 110, 140, 255);
+        for 0..<3 -> sint i {
+            sdl.FRect water = {x + size * (i == 1 ? 0.38 : 0.10), y + size * (0.20 + 0.26 * i), size * 0.50, size * 0.09};
+            sdl.RenderFillRect(ren, ptrof(water));
+        }
+    }
+}
+
+# -- from its top at x, y down to a base that is twice half wide
+proc triangle as (^sdl.Renderer ren, r032 x, r032 y, r032 half, r032 height, sdl.FColor c) {
+    [3 sdl.Vertex] v;
+    v[0].position = {x, y};
+    v[1].position = {x - half, y + height};
+    v[2].position = {x + half, y + height};
+    for 0..<3 -> sint k { v[k].color = c; }
+    sdl.RenderGeometry(ren, 0, ptrof(v[0]), 3, 0, 0);
+}
+
+# -- the shape of a unit: infantry is a circle, a truck a box
+proc shape as (^sdl.Renderer ren, path.Kind k, r032 x, r032 y, r032 size, sdl.FColor c) {
+    if k != path.Kind.TRUCK { circle(ren, x, y, size, c); return; }
+    sdl.SetRenderDrawColorFloat(ren, c.r, c.g, c.b, c.a);
+    sdl.FRect r = {x - size, y - size * 0.72, size * 2.0, size * 1.44};
+    sdl.RenderFillRect(ren, ptrof(r));
 }
 
 proc circle as (^sdl.Renderer ren, r032 x, r032 y, r032 radius, sdl.FColor c) {
@@ -47,7 +94,7 @@ proc shade as (sint g) sdl.FColor {
     return shades[g - g / SHADES * SHADES];
 }
 
-# -- placeholder: a unit is a circle. The active unit has a thick white ring, the
+# -- placeholder: a unit is a plain shape. The active unit has a thick white ring, the
 # -- rest of its group a thin one. A leader has a gold dot, and a lost unit one in
 # -- the shade of the group it will join again. The number is how far it moves
 proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
@@ -56,14 +103,14 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.G
         r032 x = v.x + (s.x + 0.5) * v.tile;
         r032 y = v.y + (s.y + 0.5) * v.tile;
         if o^.active {
-            if i == o^.selected { circle(ren, x, y, v.tile * 0.43, {1.0, 1.0, 1.0, 1.0}); }
-            else if group.together(gs, i, o^.selected) { circle(ren, x, y, v.tile * 0.38, {1.0, 1.0, 1.0, 1.0}); }
+            if i == o^.selected { shape(ren, us^.all[i].kind, x, y, v.tile * 0.43, {1.0, 1.0, 1.0, 1.0}); }
+            else if group.together(gs, i, o^.selected) { shape(ren, us^.all[i].kind, x, y, v.tile * 0.38, {1.0, 1.0, 1.0, 1.0}); }
         }
         # -- the enemy is red; when it is in a group, with the group's shade inside
         bool red = us^.all[i].side == unit.Side.RED;
-        if red then circle(ren, x, y, v.tile * 0.34, {0.80, 0.20, 0.18, 1.0});
+        if red then shape(ren, us^.all[i].kind, x, y, v.tile * 0.34, {0.80, 0.20, 0.18, 1.0});
         if not red or group.group_of(gs, i) != group.NONE then
-            circle(ren, x, y, v.tile * (red ? 0.24 : 0.34), shade(group.group_of(gs, i)));
+            shape(ren, us^.all[i].kind, x, y, v.tile * (red ? 0.24 : 0.34), shade(group.group_of(gs, i)));
         draw_fire(ren, x, y + v.tile * 0.37, v.tile / 80.0, us^.all[i].fire);
         if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
         sint old = group.lost_from(gs, i);
@@ -138,6 +185,27 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side) {
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
     if side == unit.Side.BLUE { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command BLUE (F2)" 0)); }
     else { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command RED (F2)" 0)); }
+}
+
+# -- the terrain under the cursor and what it costs to enter
+proc draw_ground as (^sdl.Renderer ren, ^map.Map m, map.Cell c) {
+    map.Tile t = map.tile_at(m, c.x, c.y);
+    if t == map.Tile.NONE then return;
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
+    sdl.FRect back = {24.0, 972.0, 470.0, 84.0};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    if t == map.Tile.PLAIN    then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Plains" 0));
+    if t == map.Tile.ROAD     then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Road" 0));
+    if t == map.Tile.FOREST   then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Forest" 0));
+    if t == map.Tile.MOUNTAIN then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Mountain" 0));
+    if t == map.Tile.MARSH    then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Marsh" 0));
+    sint foot = path.cost(m, INFANTRY, c.x, c.y);
+    sint wheels = path.cost(m, TRUCK, c.x, c.y);
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    if wheels == path.CANNOT { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck no" 0), foot); }
+    else { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck %d" 0), foot, wheels); }
+    sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
 proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r032 my) {
@@ -341,8 +409,9 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
 }
 
 # -- what lies on top of the map
-proc panels as (^sdl.Renderer ren, ^round.Round r, ^unit.Units us, ^order.Orders o, ^menu.Menu n, r032 mx, r032 my) {
+proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^unit.Units us, ^order.Orders o, ^menu.Menu n, r032 mx, r032 my) {
     draw_round(ren, r, o^.side);
+    draw_ground(ren, m, hover);
     draw_menu(ren, n, us, mx, my);
 }
 

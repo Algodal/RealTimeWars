@@ -27,14 +27,16 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
-    path.explore(ptrof(near), m, me^.x, me^.y, me^.left);
-    path.explore(ptrof(far), m, foe^.x, foe^.y, path.CANNOT - 1);
+    path.explore(ptrof(near), m, me^.kind, me^.x, me^.y, me^.left);
+    path.explore(ptrof(far), m, me^.kind, foe^.x, foe^.y, path.CANNOT - 1);
     map.Cell best = {me^.x, me^.y};
     sint best_far = path.CANNOT;
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
             if not path.can_reach(ptrof(near), x, y) or used(us, x, y, u) then continue;
+            # -- from the target it was the cost of x, y too, but the unit is there already
             sint d = far.spent[y][x];
+            if d != path.CANNOT then d -= path.cost(m, me^.kind, x, y);
             if fire.steps(x, y, foe^.x, foe^.y) <= range then d = 0;    # -- near enough
             if d > best_far or (d == best_far and near.spent[y][x] >= near.spent[best.y][best.x]) then continue;
             best_far = d;
@@ -108,4 +110,26 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     us.all[0].left = 0;
     p = way(ptrof(us), ptrof(m), 0);
     assert(p.count == 1);
+}
+
+# test "a truck goes around the mountains to its target" in "way" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 4, 3, 2, 6, map.Tile.MOUNTAIN);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].chase = 1;
+    for 0..<4 {
+        us.all[0].left = 6;
+        path.Path p = way(ptrof(us), ptrof(m), 0);
+        map.Cell end = path.last(ptrof(p));
+        us.all[0].x = end.x;
+        us.all[0].y = end.y;
+        us.all[0].route = path.start(end.x, end.y);
+        assert(map.tile_at(ptrof(m), end.x, end.y) != map.Tile.MOUNTAIN);
+    }
+    assert(fire.apart(ptrof(us), 0, 1) <= 2);
 }

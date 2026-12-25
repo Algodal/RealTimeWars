@@ -2,6 +2,7 @@
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
 # import module "./map" as map;
 # import module "./view" as view;
+# import module "./path" as path;
 # import module "./unit" as unit;
 # import module "./order" as order;
 # import module "./round" as round;
@@ -39,20 +40,32 @@ r032 mouse_y;
 bool fullscreen;
 bool quit;
 
-proc place as (sint x, sint y, unit.Side side) {
+proc place as (sint x, sint y, unit.Side side, path.Kind kind) {
     sint u = unit.add(ptrof(units), ptrof(field), x, y);
     if u == unit.NOBODY {
         sdl.LogWarn(0, @(.direct) ptrof("No unit placed at %d,%d: taken, outside the map, or too many units" 0), x, y);
         return;
     }
     units.all[u].side = side;
+    unit.become(ptrof(units.all[u]), kind);
+    if path.cost(ptrof(field), kind, x, y) == path.CANNOT then
+        sdl.LogWarn(0, @(.direct) ptrof("The unit at %d,%d is on a tile it cannot enter" 0), x, y);
 }
 
 proc start as () {
     map.clear(ptrof(field), COLS, ROWS);
-    # -- one against one
-    place(12, 10, BLUE);
-    place(17, 10, RED);
+    # -- a small landscape to try every terrain, until there are saved maps
+    map.fill(ptrof(field), 3, 11, 24, 1, ROAD);
+    map.fill(ptrof(field), 8, 3, 1, 14, ROAD);
+    map.fill(ptrof(field), 14, 8, 2, 2, FOREST);
+    map.fill(ptrof(field), 10, 13, 2, 3, FOREST);
+    map.fill(ptrof(field), 21, 8, 3, 2, FOREST);
+    map.fill(ptrof(field), 17, 6, 3, 2, MOUNTAIN);
+    map.fill(ptrof(field), 11, 6, 1, 3, MOUNTAIN);
+    map.fill(ptrof(field), 14, 13, 4, 2, MARSH);
+    place(12, 10, BLUE, INFANTRY);
+    place(12, 11, BLUE, TRUCK);
+    place(17, 10, RED, INFANTRY);
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
@@ -293,7 +306,7 @@ proc main as () s032 {
         find_cursor(ren);
         draw.begin(ren);
         draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, view.cell_at(camera, mouse_x, mouse_y));
-        draw.panels(ren, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
+        draw.panels(ren, ptrof(field), view.cell_at(camera, mouse_x, mouse_y), ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
         bool ok = sdl.RenderPresent(ren);
         if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
         shown = ok;

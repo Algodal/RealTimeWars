@@ -46,7 +46,7 @@ All **Decided**.
   attacks. This holds for every command, patrol and search and destroy included.
 - A unit that has completed its actions is done. When all units are done, the round is over.
 
-- Space plays the round. Units glide 3 tiles a second, and no orders are taken until it is over.
+- Space plays the round. Units glide to their tiles, and no orders are taken until it is over.
   An arrow drawn but not clicked is not an order. **(Decided)**
 
 ### Units sharing the map
@@ -141,16 +141,24 @@ First numbers, to tune by playing:
 | Ambush strikes at | 1 tile |
 | Health | 100 |
 | Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
-| Cover | 10% less damage a point: plains 0, forest 2, mountain 4 |
+| Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
 | Losing | health 30 or less, or enemies in sight at least twice as strong as it and its friends near |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
 | Patrol route | up to 12 tiles |
 | Hunt area | 5 tiles around the chosen point |
 
-### Terrain, cover and hiding (Planned)
+### Terrain, cover and hiding
 
 - Terrain works much like in Advance Wars: what a tile costs depends on the kind of unit.
-- Trucks cannot enter mountains; infantry can. Trucks are slow in forest, but forest gives cover.
+- Movement in a round is spent on the tiles entered. Infantry has 3, a truck 6. **(Decided)**
+
+  | | Road | Plains | Forest | Marsh | Mountain |
+  |---|---|---|---|---|---|
+  | Infantry | 1 | 1 | 1 | 2 | 2 |
+  | Truck | 1 | 2 | 3 | 3 | cannot enter |
+
+- Slow ground looks slow: a whole move takes 1 second for every unit. **(Decided)**
+- Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
 - Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The
   distance is to be chosen when hiding is built.
@@ -305,7 +313,7 @@ The game loop comes first, as small as possible.
 | 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | done |
-| 10 | Terrain and cover | next |
+| 10 | Terrain: movement (done), cover (in review) | in review |
 | 11 | Hiding and visibility | |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
