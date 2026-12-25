@@ -32,10 +32,10 @@ All **Decided**.
   exact route. It is never just a straight line to the goal.
 - Moving back along the arrow shortens it. A route longer than the unit can move becomes the shortest
   one. The first unit moves 3 tiles, as Advance Wars infantry. **(Decided)**
-- A left click gives the order, and the unit stays selected. **(To test)**
+- A left click gives the order, and the unit stays selected. **(Decided)**
 - Exact routes: shift and left click fixes the route tile by tile. When the movement runs out, the last
-  tile is the final one. A route never crosses itself. **(To test)**
-- Right click is undo: the order first, then each fixed tile, then the selection. **(To test)**
+  tile is the final one. A route never crosses itself. **(Decided)**
+- Right click is undo: the order first, then each fixed tile, then the selection. **(Decided)**
 - During play, events may stop a unit or divert its path.
 
 ### Ending a round (Decided)
@@ -193,8 +193,8 @@ The game loop comes first, as small as possible.
 | 1 | Blank map | done |
 | 2 | One unit, selectable | done |
 | 3 | Camera: window, zoom, moving the map | done |
-| 4 | Path arrow | done; exact routes in review |
-| 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
+| 4 | Path arrow and exact routes | done |
+| 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | in review |
 | 6 | Passive commands, starting with stay put | |
 | 7 | Several units with their own commands, moving at once | |
 | 8 | Group commands | |
