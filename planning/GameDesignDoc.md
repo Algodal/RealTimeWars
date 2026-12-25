@@ -94,13 +94,17 @@ March rules:
 - To join, a unit must be within 2 tiles, as walked, of any member. **(Decided)**
 - Every group has its own shade. Selecting a member selects the whole group; the unit clicked is the
   active one, and Tab or ctrl and click changes it. **(Decided; the keys: To test)**
-- Orders are given to the active unit. The others take the same route, each from its own place, so
-  the formation is kept. The group goes as far as its slowest unit. **(To test)**
-- A member that cannot follow (the map's edge, a unit outside the group in its place, or a member that
-  is itself left behind) shows a red "!" while the order is planned. When the round begins it stays
-  where it is and leaves the group, with an alert over it for 3 seconds. **(To test)**
+- Orders are given to the active unit, which goes as far as its own movement allows. The others take
+  the same route, each from its own place, as far as they can: to the end of their movement, or to the
+  last tile where they may stop. No two end on one tile. **(To test)**
+- A group holds together while every member is within 2 tiles of another, in a chain that reaches the
+  leader. Members cut off leave when the round ends, with an alert for 3 seconds. The same happens at
+  once when removing a member breaks the chain. **(To test)**
+- While the target is being chosen, a red "!" marks every unit that would leave this way. **(To test)**
+- A unit that left this way is lost: when a round ends and it is near its old group again, it joins by
+  itself, if there is room. "Remove joining" in its menu stops that. One removed by hand is not
+  lost. **(To test)**
 - Adding or removing a member takes back the group's order. **(To test)**
-- Rules for a group that is separated, such as one split in two by losing a member. **(Next)**
 - Its units work together, cover each other's weaknesses and attack together. **(To test)**
 
 ## 4. World and units
@@ -223,7 +227,7 @@ The game loop comes first, as small as possible.
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
 | 7 | Passive commands, starting with stay put | |
-| 8 | Groups: creating them (done), moving as one (in review), separation rules (next) | |
+| 8 | Groups: creating them (done), moving as one (done), leaving and rejoining (in review) | |
 | 9 | Debug mode | |
 | 10 | Terrain, saved maps, developer map editor | |
 | 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |

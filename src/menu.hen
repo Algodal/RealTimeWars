@@ -7,11 +7,11 @@ r032 WIDTH  as 400.0;    # -- pixels on the 1920 x 1080 screen
 r032 HEIGHT as 44.0;     # -- of one item
 sint MOST   as 10;       # -- items at most; groups to join past that are left out
 
-type Action as enum { MOVE, CREATE, JOIN, LEAVE, LEAD };
+type Action as enum { MOVE, CREATE, JOIN, LEAVE, LEAD, FORGET };    # -- FORGET: do not join the old group again
 
 type Item as struct {
     Action act;
-    sint group;    # -- the group to join
+    sint group;    # -- the group to join, or not to join again
     bool on;       # -- off: shown grey, and does nothing
 };
 
@@ -39,7 +39,8 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
         if m^.count < MOST - 2 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
     }
     if m^.count == 2 then put(m, JOIN, group.NONE, false);    # -- no group to join
-    put(m, LEAVE, group.NONE, grouped);
+    sint old = group.lost_from(gs, u);
+    if old == group.NONE { put(m, LEAVE, group.NONE, grouped); } else { put(m, FORGET, old, true); }
     put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
 }
 
@@ -144,4 +145,28 @@ proc find as (^Menu m, Action act) sint {
     assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 4.5) == 4);
     assert(item_at(ptrof(n), 299.0, 201.0) == -1);
     assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 5.5) == -1);
+}
+
+# test "a lost unit can be told not to come back, or be added by hand" in "menu" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    group.Groups gs;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 12;
+    group.settle(ptrof(gs), ptrof(us));
+    Menu n;
+    fill(ptrof(n), ptrof(gs), ptrof(us), 1);
+    sint i = find(ptrof(n), FORGET);
+    assert(i != -1 and n.items[i].group == 0);
+    assert(find(ptrof(n), LEAVE) == -1 and find(ptrof(n), JOIN) == -1);
+    us.all[1].x = 6;
+    fill(ptrof(n), ptrof(gs), ptrof(us), 1);
+    assert(find(ptrof(n), JOIN) != -1);
+    group.forget(ptrof(gs), 1);
+    fill(ptrof(n), ptrof(gs), ptrof(us), 1);
+    assert(find(ptrof(n), FORGET) == -1);
 }

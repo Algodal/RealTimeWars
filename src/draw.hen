@@ -42,14 +42,14 @@ sint SHADES as 6;
     {0.45, 0.30, 0.85, 1.0}, {0.10, 0.60, 0.70, 1.0}, {0.85, 0.40, 0.75, 1.0},
     {0.15, 0.25, 0.55, 1.0}, {0.55, 0.62, 0.95, 1.0}, {0.40, 0.45, 0.50, 1.0}
 };
-proc shade as (^group.Groups gs, sint u) sdl.FColor {
-    sint g = group.group_of(gs, u);
+proc shade as (sint g) sdl.FColor {
     if g == group.NONE then return {0.22, 0.45, 0.9, 1.0};
     return shades[g - g / SHADES * SHADES];
 }
 
 # -- placeholder: a unit is a circle. The active unit has a thick white ring, the
-# -- rest of its group a thin one. A leader has a gold dot
+# -- rest of its group a thin one. A leader has a gold dot, and a lost unit one in
+# -- the shade of the group it will join again. The number is how far it moves
 proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     for 0..<us^.count -> sint i {
         round.Spot s = round.spot(us, i);
@@ -59,8 +59,18 @@ proc draw_units as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, ^group.G
             if i == o^.selected { circle(ren, x, y, v.tile * 0.43, {1.0, 1.0, 1.0, 1.0}); }
             else if group.together(gs, i, o^.selected) { circle(ren, x, y, v.tile * 0.38, {1.0, 1.0, 1.0, 1.0}); }
         }
-        circle(ren, x, y, v.tile * 0.34, shade(gs, i));
+        circle(ren, x, y, v.tile * 0.34, shade(group.group_of(gs, i)));
         if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
+        sint old = group.lost_from(gs, i);
+        if old != group.NONE {
+            circle(ren, x, y - v.tile * 0.16, v.tile * 0.12, {1.0, 1.0, 1.0, 1.0});
+            circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, shade(old));
+        }
+        r032 size = v.tile / 38.0;    # -- a letter is 8 x 8
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        sdl.SetRenderScale(ren, size, size);
+        sdl.RenderDebugTextFormat(ren, x / size - 4.0, y / size, @(.direct) ptrof("%d" 0), us^.all[i].move);
+        sdl.SetRenderScale(ren, 1.0, 1.0);
     }
 }
 
@@ -147,11 +157,16 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, r032 mx, r032 my) {
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
         if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
         if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
+        if act == menu.Action.FORGET {
+            text(ren, x, y, 2.0, @(.direct) ptrof("Remove joining" 0));
+            circle(ren, x + 254.0, y + 7.0, 13.0, shade(n^.items[i].group));
+            text(ren, key, y, 2.0, @(.direct) ptrof("R" 0));
+        }
         if act == menu.Action.JOIN {
             text(ren, x, y, 2.0, @(.direct) ptrof("Add to group" 0));
             if not on { text(ren, key, y, 2.0, @(.direct) ptrof("J" 0)); continue; }
             # -- the group's shade shows which one it is; the key joins the first
-            circle(ren, x + 222.0, y + 7.0, 13.0, shades[n^.items[i].group - n^.items[i].group / SHADES * SHADES]);
+            circle(ren, x + 222.0, y + 7.0, 13.0, shade(n^.items[i].group));
             if menu.find(n, JOIN) == i then text(ren, key, y, 2.0, @(.direct) ptrof("J" 0));
         }
     }
@@ -164,29 +179,40 @@ proc begin as (^sdl.Renderer ren) {
     sdl.RenderClear(ren);
 }
 
-# -- a red "!" over a unit that cannot follow its group's order, and a message over
-# -- one that has just been left behind
+proc sign as (^sdl.Renderer ren, r032 x, r032 y, r032 width) {
+    sdl.FRect back = {x - width / 2.0, y - 20.0, width, 32.0};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+}
+
+# -- the messages fit one tile, so those of neighbours do not overlap.
+# -- a red "!" over a unit that would end too far from its group, and a message
+# -- over one that has just left or come back
 proc draw_alerts as (^sdl.Renderer ren, ^unit.Units us, ^order.Orders o, view.View v) {
     for 0..<us^.count -> sint i {
-        bool stuck = us^.all[i].stuck;
-        if o^.active {
-            for 0..<o^.plan.count -> sint k {
-                if o^.plan.who[k] == i then stuck = o^.plan.stuck[k];
-            }
-        }
         round.Spot s = round.spot(us, i);
         r032 x = v.x + (s.x + 0.5) * v.tile;
         r032 y = v.y + s.y * v.tile;
-        if stuck {
+        bool out = false;
+        if o^.active {
+            for 0..<o^.plan.count -> sint k {
+                if o^.plan.who[k] == i then out = o^.plan.out[k];
+            }
+        }
+        if out {
             circle(ren, x, y, 17.0, {0.85, 0.12, 0.12, 1.0});
             sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
             text(ren, x - 11.0, y - 11.0, 3.0, @(.direct) ptrof("!" 0));
         } else if us^.all[i].alert > 0.0 {
-            sdl.SetRenderDrawColor(ren, 200, 30, 30, 255);
-            sdl.FRect back = {x - 90.0, y - 20.0, 180.0, 32.0};
-            sdl.RenderFillRect(ren, ptrof(back));
-            sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
-            text(ren, x - 80.0, y - 12.0, 2.0, @(.direct) ptrof("Left group" 0));
+            if us^.all[i].back {
+                sdl.SetRenderDrawColor(ren, 30, 130, 60, 255);
+                sign(ren, x, y, 80.0);
+                text(ren, x - 32.0, y - 12.0, 2.0, @(.direct) ptrof("Back" 0));
+            } else {
+                sdl.SetRenderDrawColor(ren, 200, 30, 30, 255);
+                sign(ren, x, y, 80.0);
+                text(ren, x - 32.0, y - 12.0, 2.0, @(.direct) ptrof("Left" 0));
+            }
         }
     }
 }
@@ -203,7 +229,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     if o^.active {
         for 0..<o^.plan.count -> sint i {
             sint u = o^.plan.who[i];
-            if u == o^.selected or o^.plan.stuck[i] then continue;
+            if u == o^.selected then continue;
             draw_route(ren, ptrof(o^.plan.routes[i]), round.spot(us, u), v, {0.98, 0.62, 0.35, 1.0});
         }
         draw_route(ren, ptrof(o^.arrow), round.spot(us, o^.selected), v, {0.95, 0.35, 0.2, 1.0});

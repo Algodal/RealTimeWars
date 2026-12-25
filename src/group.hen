@@ -13,8 +13,13 @@ type Group as struct {
     [MAX_MEMBERS sint] members;    # -- units, in the order they joined; the leader is first
 };
 
+r032 ALERT as 3.0;    # -- seconds an alert is shown
+
 type Groups as struct {
     [MAX_GROUPS Group] all;    # -- a group is known by its index here
+    # -- units cut off from their group: they join it again when they are near
+    [unit.MAX_UNITS bool] lost;
+    [unit.MAX_UNITS sint] from;
 };
 
 # -- the group a unit is in, or NONE
@@ -48,6 +53,15 @@ proc next_member as (^Groups gs, sint u) sint {
     return gs^.all[g].members[0];
 }
 
+# -- the group a unit was cut off from and will join again, or NONE
+proc lost_from as (^Groups gs, sint u) sint {
+    if gs^.lost[u] then return gs^.from[u];
+    return NONE;
+}
+
+# -- it will not join its old group again
+proc forget as (^Groups gs, sint u) { gs^.lost[u] = false; }
+
 # -- a new group of one, which it leads. Not for a unit already in a group
 proc create as (^Groups gs, sint u) bool {
     if group_of(gs, u) != NONE then return false;
@@ -55,6 +69,7 @@ proc create as (^Groups gs, sint u) bool {
         if gs^.all[g].count > 0 then continue;
         gs^.all[g].members[0] = u;
         gs^.all[g].count = 1;
+        forget(gs, u);
         return true;
     }
     return false;
@@ -71,15 +86,35 @@ proc taken as (^Groups gs, ^unit.Units us, sint x, sint y, sint u) bool {
     return false;
 }
 
+# -- near enough to be in one group
+proc near as (map.Cell a, map.Cell b) bool {
+    sint dx = a.x - b.x;
+    sint dy = a.y - b.y;
+    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= MAX_APART;
+}
+
+# -- which members, standing on these tiles, are cut off: no chain of near members
+# -- links them to the leader, the first
+proc cut_off as (^[MAX_MEMBERS map.Cell] tiles, sint count, ^[MAX_MEMBERS bool] out) {
+    for 0..<count -> sint i { out^[i] = i > 0; }
+    bool more = true;
+    loop more {
+        more = false;
+        for 0..<count -> sint i {
+            for 0..<count -> sint k {
+                if out^[i] and not out^[k] and near(tiles^[i], tiles^[k]) { out^[i] = false; more = true; }
+            }
+        }
+    }
+}
+
 # -- in no group yet, with room in this one, and near one of its members
 proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if group_of(gs, u) != NONE then return false;
     if gs^.all[g].count == 0 or gs^.all[g].count == MAX_MEMBERS then return false;
     for 0..<gs^.all[g].count -> sint i {
         sint m = gs^.all[g].members[i];
-        sint dx = us^.all[m].x - us^.all[u].x;
-        sint dy = us^.all[m].y - us^.all[u].y;
-        if (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= MAX_APART then return true;
+        if near({us^.all[m].x, us^.all[m].y}, {us^.all[u].x, us^.all[u].y}) then return true;
     }
     return false;
 }
@@ -88,6 +123,7 @@ proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if not can_join(gs, us, g, u) then return false;
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
+    forget(gs, u);
     return true;
 }
 
@@ -102,7 +138,49 @@ proc leave as (^Groups gs, sint u) bool {
         kept += 1;
     }
     gs^.all[g].count = kept;
+    if kept > 0 then return true;
+    # -- the group is gone: nobody can come back to it
+    for 0..<unit.MAX_UNITS -> sint i {
+        if gs^.from[i] == g then forget(gs, i);
+    }
     return true;
+}
+
+# -- the members cut off from the leader leave, with an alert, and are lost
+proc separate as (^Groups gs, ^unit.Units us, sint g) {
+    sint count = gs^.all[g].count;
+    [MAX_MEMBERS sint] who = gs^.all[g].members;
+    [MAX_MEMBERS map.Cell] tiles;
+    [MAX_MEMBERS bool] out;
+    for 0..<count -> sint i { tiles[i] = {us^.all[who[i]].x, us^.all[who[i]].y}; }
+    cut_off(ptrof(tiles), count, ptrof(out));
+    for 0..<count -> sint i {
+        if not out[i] then continue;
+        leave(gs, who[i]);
+        gs^.lost[who[i]] = true;
+        gs^.from[who[i]] = g;
+        us^.all[who[i]].alert = ALERT;
+        us^.all[who[i]].back = false;
+    }
+}
+
+# -- the round is over and everybody stands still: see who is cut off, and who is
+# -- back. One that comes back can bring the next one within reach
+proc settle as (^Groups gs, ^unit.Units us) {
+    for 0..<MAX_GROUPS -> sint g {
+        if gs^.all[g].count > 0 then separate(gs, us, g);
+    }
+    bool more = true;
+    loop more {
+        more = false;
+        for 0..<us^.count -> sint u {
+            sint g = lost_from(gs, u);
+            if g == NONE or not join(gs, us, g, u) then continue;
+            us^.all[u].alert = ALERT;
+            us^.all[u].back = true;
+            more = true;
+        }
+    }
 }
 
 # -- make a member its group's leader; the others keep their order
@@ -119,7 +197,7 @@ proc lead as (^Groups gs, sint u) bool {
     return true;
 }
 
-# export { MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
+# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
 
 # test "a unit starts in no group and can make one of its own" in "group" {
     map.Map m;
@@ -287,4 +365,187 @@ proc lead as (^Groups gs, sint u) bool {
     create(ptrof(gs), 0);
     join(ptrof(gs), ptrof(us), 0, 1);
     assert(not taken(ptrof(gs), ptrof(us), 3, 4, 1));
+}
+
+# test "members near each other stay" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 3);
+}
+
+# test "a member too far away leaves, with an alert, and is lost" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 4; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 1) == NONE and lost_from(ptrof(gs), 1) == 0);
+    assert(us.all[1].alert > 0.0 and not us.all[1].back);
+    assert(us.all[0].alert == 0.0);
+}
+
+# test "those behind a gap are cut off too, even when near each other" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    unit.add(ptrof(us), ptrof(m), 6, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    join(ptrof(gs), ptrof(us), 0, 3);
+    us.all[1].x = 1; us.all[1].y = 2;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 2);
+    assert(lost_from(ptrof(gs), 2) == 0 and lost_from(ptrof(gs), 3) == 0);
+}
+
+# test "a lost unit joins again when it is near" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 9; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 1) == NONE);
+    us.all[1].x = 2; us.all[1].y = 2;
+    settle(ptrof(gs), ptrof(us));
+    assert(together(ptrof(gs), 0, 1) and lost_from(ptrof(gs), 1) == NONE);
+    assert(us.all[1].back and us.all[1].alert > 0.0);
+}
+
+# test "one that comes back brings the next" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    us.all[1].x = 1; us.all[1].y = 8;
+    us.all[2].x = 3; us.all[2].y = 8;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 1);
+    us.all[1].x = 5; us.all[1].y = 1;
+    us.all[2].x = 3; us.all[2].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 3);
+}
+
+# test "told to forget, it does not come back" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 9; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    forget(ptrof(gs), 1);
+    us.all[1].x = 2; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 1) == NONE);
+}
+
+# test "one taken out by hand is not lost" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    leave(ptrof(gs), 1);
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 1) == NONE and lost_from(ptrof(gs), 1) == NONE);
+}
+
+# test "in a new group it forgets the old one" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 9; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    create(ptrof(gs), 1);
+    us.all[1].x = 2; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    assert(not together(ptrof(gs), 0, 1) and lost_from(ptrof(gs), 1) == NONE);
+}
+
+# test "a group that has ended is forgotten" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 2, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[1].x = 9; us.all[1].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    leave(ptrof(gs), 0);
+    assert(lost_from(ptrof(gs), 1) == NONE);
+}
+
+# test "a full group has no room for it until somebody leaves" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 2, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 4, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    unit.add(ptrof(us), ptrof(m), 6, 1);
+    unit.add(ptrof(us), ptrof(m), 1, 2);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    join(ptrof(gs), ptrof(us), 0, 3);
+    join(ptrof(gs), ptrof(us), 0, 4);
+    join(ptrof(gs), ptrof(us), 0, 5);
+    us.all[5].x = 12; us.all[5].y = 8;
+    settle(ptrof(gs), ptrof(us));
+    join(ptrof(gs), ptrof(us), 0, 6);
+    us.all[5].x = 6; us.all[5].y = 1;
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 5) == NONE and lost_from(ptrof(gs), 5) == 0);
+    leave(ptrof(gs), 6);
+    settle(ptrof(gs), ptrof(us));
+    assert(group_of(ptrof(gs), 5) == 0);
 }

@@ -38,20 +38,25 @@ r032 mouse_y;
 bool fullscreen;
 bool quit;
 
-proc place as (sint x, sint y) {
-    if unit.add(ptrof(units), ptrof(field), x, y) == unit.NOBODY then
+proc place as (sint x, sint y, sint move) {
+    sint u = unit.add(ptrof(units), ptrof(field), x, y);
+    if u == unit.NOBODY {
         sdl.LogWarn(0, @(.direct) ptrof("No unit placed at %d,%d: taken, outside the map, or too many units" 0), x, y);
+        return;
+    }
+    units.all[u].move = move;
 }
 
 proc start as () {
     map.clear(ptrof(field), COLS, ROWS);
-    place(13, 9);
-    place(14, 9);
-    place(14, 11);
-    place(17, 8);
-    place(12, 10);
-    place(13, 11);
-    place(15, 10);
+    # -- different movement for now, to try groups with quick and slow units
+    place(13, 9, 5);
+    place(14, 9, 3);
+    place(14, 11, 3);
+    place(17, 8, 3);
+    place(12, 10, 2);
+    place(13, 11, 3);
+    place(15, 10, 1);
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
@@ -66,7 +71,12 @@ proc do_item as (menu.Item it, sint u) {
     }
     if it.act == menu.Action.CREATE then group.create(ptrof(groups), u);
     if it.act == menu.Action.JOIN   then group.join(ptrof(groups), ptrof(units), it.group, u);
-    if it.act == menu.Action.LEAVE  then group.leave(ptrof(groups), u);
+    if it.act == menu.Action.FORGET then group.forget(ptrof(groups), u);
+    if it.act == menu.Action.LEAVE {
+        sint g = group.group_of(ptrof(groups), u);
+        group.leave(ptrof(groups), u);
+        group.separate(ptrof(groups), ptrof(units), g);    # -- it may have been the link
+    }
     if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
     if it.act == menu.Action.MOVE and not orders.active then
         order.click(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), units.all[u].x, units.all[u].y);
@@ -86,6 +96,7 @@ proc shortcut as (menu.Action act) {
     menu.Menu now;
     menu.fill(ptrof(now), ptrof(groups), ptrof(units), u);
     sint i = menu.find(ptrof(now), act);
+    if i == -1 and act == menu.Action.LEAVE then i = menu.find(ptrof(now), FORGET);    # -- the same key
     if i != -1 then do_item(now.items[i], u);
     popup.open = false;
 }
@@ -118,7 +129,6 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if k == sdl.SDLK_SPACE and not game.running {
         popup.open = false;
         order.let_go(ptrof(orders));
-        order.depart(ptrof(units), ptrof(groups));
         round.begin(ptrof(game));
     }
     if k == sdl.SDLK_F11 {
@@ -248,7 +258,9 @@ proc main as () s032 {
         r032 dt = @(.reduce) r032(now - last) / 1000.0;
         last = now;
         if dt > 0.05 then dt = 0.05;
+        bool playing = game.running;
         round.advance(ptrof(game), ptrof(units), dt);
+        if playing and not game.running then group.settle(ptrof(groups), ptrof(units));
         unit.calm(ptrof(units), dt);
         move_camera(dt);
 

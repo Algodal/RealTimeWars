@@ -8,16 +8,13 @@
 # import module "./unit" as unit;
 # import module "./group" as group;
 
-# -- what every unit of the selected group will do: the arrow, moved over to where
-# -- each one stands
+# -- what every unit of the selected group will do. The first is the leader
 type Plan as struct {
     sint count;
     [group.MAX_MEMBERS sint] who;
     [group.MAX_MEMBERS path.Path] routes;
-    [group.MAX_MEMBERS bool] stuck;    # -- it cannot go there, and stays behind
+    [group.MAX_MEMBERS bool] out;    # -- it will end too far away, and leave the group
 };
-
-r032 ALERT as 3.0;    # -- seconds an alert is shown
 
 type Orders as struct {
     bool active;          # -- a unit is selected
@@ -33,60 +30,69 @@ type Orders as struct {
     [path.MAX_STEPS + 1 sint] before;     # -- how long pinned was before each pin
 };
 
-# -- the arrow changed: work out what the whole group does
+# -- the arrow changed: work out what the whole group does. Every member goes along
+# -- the route as far as it can: to the end of its movement, or to the last tile
+# -- before that where it may stop
 proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     ^Plan p = ptrof(o^.plan);
     sint g = group.group_of(gs, o^.selected);
     p^.count = g == group.NONE ? 1 : gs^.all[g].count;
     for 0..<p^.count -> sint i {
         sint u = g == group.NONE ? o^.selected : gs^.all[g].members[i];
-        sint dx = us^.all[u].x - us^.all[o^.selected].x;
-        sint dy = us^.all[u].y - us^.all[o^.selected].y;
         p^.who[i] = u;
-        p^.stuck[i] = false;
-        p^.routes[i] = o^.arrow;
-        for 0..<o^.arrow.count -> sint c {
-            p^.routes[i].cells[c].x += dx;
-            p^.routes[i].cells[c].y += dy;
-            if not map.inside(m, p^.routes[i].cells[c].x, p^.routes[i].cells[c].y) then p^.stuck[i] = true;
-        }
-        map.Cell end = path.last(ptrof(p^.routes[i]));
-        if path.length(ptrof(p^.routes[i]), m) > us^.all[u].move then p^.stuck[i] = true;
-        if group.taken(gs, us, end.x, end.y, u) then p^.stuck[i] = true;
+        p^.routes[i] = shifted(o, us, m, u);
+        if u == o^.selected then continue;
+        loop p^.routes[i].count > 1 and group.taken(gs, us, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, u) { p^.routes[i].count -= 1; }
     }
-    # -- one that stays behind can be in another's way, and so on
+    # -- never two on one tile: one of them stops a tile earlier, not the selected
+    # -- one and not one that is already standing still
     bool more = true;
     loop more {
         more = false;
         for 0..<p^.count -> sint i {
-            map.Cell end = path.last(ptrof(p^.routes[i]));
-            if not p^.stuck[i] and p^.who[i] != o^.selected and in_the_way(o, us, end) { p^.stuck[i] = true; more = true; }
+            for 0..<p^.count -> sint k {
+                if i == k or p^.who[i] == o^.selected or not meet(p, i, k) then continue;
+                if p^.routes[i].count == 1 or (p^.who[k] != o^.selected and p^.routes[i].count < p^.routes[k].count) then continue;
+                p^.routes[i].count -= 1;
+                loop p^.routes[i].count > 1 and group.taken(gs, us, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, p^.who[i]) { p^.routes[i].count -= 1; }
+                more = true;
+            }
         }
     }
+    [group.MAX_MEMBERS map.Cell] ends;
+    for 0..<p^.count -> sint i { ends[i] = path.last(ptrof(p^.routes[i])); }
+    group.cut_off(ptrof(ends), p^.count, ptrof(p^.out));
 }
 
-# -- whether a member that stays behind stands on a tile
-proc in_the_way as (^Orders o, ^unit.Units us, map.Cell c) bool {
-    for 0..<o^.plan.count -> sint i {
-        sint u = o^.plan.who[i];
-        if o^.plan.stuck[i] and us^.all[u].x == c.x and us^.all[u].y == c.y then return true;
+# -- the arrow as another unit would walk it from its own place: up to the first
+# -- tile it cannot enter or has no movement for
+proc shifted as (^Orders o, ^unit.Units us, ^map.Map m, sint u) path.Path {
+    path.Path r = path.start(us^.all[u].x, us^.all[u].y);
+    if u == o^.selected then return o^.arrow;
+    for 1..<o^.arrow.count -> sint c {
+        r.cells[c] = {o^.arrow.cells[c].x + us^.all[u].x - us^.all[o^.selected].x, o^.arrow.cells[c].y + us^.all[u].y - us^.all[o^.selected].y};
+        r.count = c + 1;
+        if path.length(ptrof(r), m) > us^.all[u].move { r.count = c; return r; }
     }
-    return false;
+    return r;
 }
 
-# -- whether the arrow ends where the selected unit may stop
+proc meet as (^Plan p, sint i, sint k) bool {
+    map.Cell a = path.last(ptrof(p^.routes[i]));
+    map.Cell b = path.last(ptrof(p^.routes[k]));
+    return a.x == b.x and a.y == b.y;
+}
+
+# -- whether the arrow ends where the selected unit may stop: nobody outside the
+# -- group is there, and no member that cannot get out of the way
 proc can_stop as (^Orders o, ^unit.Units us, ^group.Groups gs) bool {
     map.Cell end = path.last(ptrof(o^.arrow));
-    return not group.taken(gs, us, end.x, end.y, o^.selected) and not in_the_way(o, us, end);
-}
-
-# -- how far the selected group goes in a round: as far as its slowest unit
-proc pace as (^Orders o, ^unit.Units us, ^group.Groups gs) sint {
-    sint slowest = us^.all[o^.selected].move;
-    for 0..<us^.count -> sint i {
-        if us^.all[i].move < slowest and group.together(gs, i, o^.selected) then slowest = us^.all[i].move;
+    if group.taken(gs, us, end.x, end.y, o^.selected) then return false;
+    for 0..<o^.plan.count -> sint i {
+        map.Cell other = path.last(ptrof(o^.plan.routes[i]));
+        if o^.plan.who[i] != o^.selected and other.x == end.x and other.y == end.y then return false;
     }
-    return slowest;
+    return true;
 }
 
 # -- take back the order of a unit and of its whole group
@@ -94,24 +100,13 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
     for 0..<us^.count -> sint i {
         if i != u and not group.together(gs, i, u) then continue;
         us^.all[i].route = path.start(us^.all[i].x, us^.all[i].y);
-        us^.all[i].stuck = false;
-    }
-}
-
-# -- the round begins: whoever cannot follow leaves its group, with an alert
-proc depart as (^unit.Units us, ^group.Groups gs) {
-    for 0..<us^.count -> sint i {
-        if not us^.all[i].stuck then continue;
-        us^.all[i].stuck = false;
-        us^.all[i].alert = ALERT;
-        group.leave(gs, i);
     }
 }
 
 # -- start a loose part where the pinned one ends
 proc loosen as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     map.Cell end = path.last(ptrof(o^.pinned));
-    o^.left = pace(o, us, gs) - path.length(ptrof(o^.pinned), m);
+    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m);
     o^.loose = path.start(end.x, end.y);
     o^.arrow = o^.pinned;
     path.explore_past(ptrof(o^.reach), m, end.x, end.y, o^.left, ptrof(o^.pinned));
@@ -127,10 +122,7 @@ proc put_pin as (^Orders o) {
 proc give as (^Orders o, ^unit.Units us) {
     put_pin(o);
     for 0..<o^.plan.count -> sint i {
-        sint u = o^.plan.who[i];
-        us^.all[u].stuck = o^.plan.stuck[i];
-        us^.all[u].route = o^.plan.routes[i];
-        if o^.plan.stuck[i] then us^.all[u].route = path.start(us^.all[u].x, us^.all[u].y);
+        us^.all[o^.plan.who[i]].route = o^.plan.routes[i];
     }
     o^.given = true;
 }
@@ -191,7 +183,7 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
     if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
     hover(o, us, gs, m, x, y);
     if o^.loose.count < 2 then return;    # -- pinned here already
-    if path.length(ptrof(o^.arrow), m) >= pace(o, us, gs) {
+    if path.length(ptrof(o^.arrow), m) >= us^.all[o^.selected].move {
         if can_stop(o, us, gs) then give(o, us);
         return;
     }
@@ -215,7 +207,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { Plan; clear; depart; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { Plan; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -658,26 +650,6 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 7);
 }
 
-# test "one that would leave the map stays, and leaves the group when the round begins" in "team" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    group.Groups gs;
-    unit.add(ptrof(us), ptrof(m), 13, 5);
-    unit.add(ptrof(us), ptrof(m), 14, 5);
-    group.create(ptrof(gs), 0);
-    group.join(ptrof(gs), ptrof(us), 0, 1);
-    Orders o;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 14, 6);
-    assert(o.given and us.all[1].stuck and us.all[1].route.count == 1);
-    assert(group.together(ptrof(gs), 0, 1));    # -- not yet: the order can be undone
-    depart(ptrof(us), ptrof(gs));
-    assert(not group.together(ptrof(gs), 0, 1));
-    assert(us.all[1].alert > 0.0 and not us.all[1].stuck and us.all[0].alert == 0.0);
-    assert(path.last(ptrof(us.all[0].route)).x == 14 and path.last(ptrof(us.all[0].route)).y == 6);
-}
-
 # test "nobody is sent onto one that stays" in "team" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
@@ -691,79 +663,6 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 14, 5);
     assert(o.active and not o.given);
-}
-
-# test "a unit outside the group is in the way" in "team" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    group.Groups gs;
-    unit.add(ptrof(us), ptrof(m), 7, 5);
-    unit.add(ptrof(us), ptrof(m), 8, 5);
-    unit.add(ptrof(us), ptrof(m), 8, 7);
-    group.create(ptrof(gs), 0);
-    group.join(ptrof(gs), ptrof(us), 0, 1);
-    Orders o;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 7);
-    assert(o.given and us.all[1].stuck and not us.all[0].stuck);
-    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 5);
-}
-
-# test "one left behind blocks the one after it" in "team" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    group.Groups gs;
-    unit.add(ptrof(us), ptrof(m), 7, 5);
-    unit.add(ptrof(us), ptrof(m), 8, 5);
-    unit.add(ptrof(us), ptrof(m), 8, 6);
-    unit.add(ptrof(us), ptrof(m), 8, 4);
-    group.create(ptrof(gs), 0);
-    group.join(ptrof(gs), ptrof(us), 0, 1);
-    group.join(ptrof(gs), ptrof(us), 0, 2);
-    Orders o;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 4);
-    assert(us.all[1].stuck and us.all[2].stuck);
-    depart(ptrof(us), ptrof(gs));
-    assert(gs.all[0].count == 1);
-}
-
-# test "undo takes back the order of the whole group" in "team" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    group.Groups gs;
-    unit.add(ptrof(us), ptrof(m), 13, 5);
-    unit.add(ptrof(us), ptrof(m), 14, 5);
-    unit.add(ptrof(us), ptrof(m), 12, 5);
-    group.create(ptrof(gs), 0);
-    group.join(ptrof(gs), ptrof(us), 0, 1);
-    group.join(ptrof(gs), ptrof(us), 0, 2);
-    Orders o;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 14, 6);
-    assert(us.all[2].route.count == 3);
-    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
-    for 0..<3 -> sint i { assert(us.all[i].route.count == 1 and not us.all[i].stuck); }
-    depart(ptrof(us), ptrof(gs));
-    assert(gs.all[0].count == 3);
-}
-
-# test "the group goes as far as its slowest unit" in "team" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    group.Groups gs;
-    unit.add(ptrof(us), ptrof(m), 7, 5);
-    unit.add(ptrof(us), ptrof(m), 8, 5);
-    group.create(ptrof(gs), 0);
-    group.join(ptrof(gs), ptrof(us), 0, 1);
-    Orders o;
-    us.all[1].move = 2;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
-    assert(path.can_reach(ptrof(o.reach), 7, 7) and not path.can_reach(ptrof(o.reach), 7, 8));
 }
 
 # test "another member shows the same order, and can undo it" in "team" {
@@ -783,4 +682,185 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(o.given and o.arrow.count == 3);
     undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     assert(us.all[0].route.count == 1 and us.all[1].route.count == 1);
+}
+
+# test "a slower member goes as far as it can, and stays while it is near" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    us.all[1].move = 2;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 8);
+    assert(path.last(ptrof(us.all[0].route)).x == 7 and path.last(ptrof(us.all[0].route)).y == 8);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 7);
+    assert(not o.plan.out[1]);
+}
+
+# test "a member that will end too far away is marked" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    us.all[1].move = 1;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 7);
+    assert(not o.plan.out[1]);    # -- 1 and 1 apart
+    hover(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 8);
+    assert(o.plan.out[1] and not o.plan.out[0]);    # -- marked before the order is given
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 8);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 6);
+}
+
+# test "the active unit is the one cut off when the leader is the slow one" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    us.all[0].move = 1;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 8);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 8);
+    assert(path.last(ptrof(us.all[0].route)).x == 7 and path.last(ptrof(us.all[0].route)).y == 6);
+    assert(o.plan.out[1] and not o.plan.out[0]);
+}
+
+# test "at the edge of the map a member stops" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 13, 5);
+    unit.add(ptrof(us), ptrof(m), 14, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 14, 6);
+    assert(o.given and us.all[1].route.count == 1 and not o.plan.out[1]);
+    assert(path.last(ptrof(us.all[0].route)).x == 14 and path.last(ptrof(us.all[0].route)).y == 6);
+}
+
+# test "a member stops before a unit outside the group" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 7);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 7);
+    assert(o.given);
+    assert(path.last(ptrof(us.all[0].route)).x == 7 and path.last(ptrof(us.all[0].route)).y == 7);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 6);
+}
+
+# test "one that cannot move holds up the one behind it" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 6);
+    unit.add(ptrof(us), ptrof(m), 8, 4);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 4);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 5);
+    assert(path.last(ptrof(us.all[2].route)).x == 8 and path.last(ptrof(us.all[2].route)).y == 6);
+}
+
+# test "a quick member passes a slow one" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 6);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    Orders o;
+    us.all[1].move = 1;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 2);
+    assert(path.last(ptrof(us.all[1].route)).x == 8 and path.last(ptrof(us.all[1].route)).y == 4);
+    assert(path.last(ptrof(us.all[2].route)).x == 8 and path.last(ptrof(us.all[2].route)).y == 3);
+}
+
+# test "no two of a group ever end on one tile" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 6);
+    unit.add(ptrof(us), ptrof(m), 9, 6);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    group.join(ptrof(gs), ptrof(us), 0, 3);
+    group.join(ptrof(gs), ptrof(us), 0, 4);
+    us.all[2].move = 1;
+    us.all[4].move = 2;
+    for 4..10 -> sint x {
+        for 2..8 -> sint y {
+            Orders o2;
+            click(ptrof(o2), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+            click(ptrof(o2), ptrof(us), ptrof(gs), ptrof(m), x, y);
+            for 0..<5 -> sint i {
+                for 0..<i -> sint k {
+                    map.Cell p = path.last(ptrof(us.all[i].route));
+                    map.Cell q = path.last(ptrof(us.all[k].route));
+                    assert(p.x != q.x or p.y != q.y);
+                }
+            }
+            clear(ptrof(us), ptrof(gs), 0);
+        }
+    }
+}
+
+# test "undo takes back the order of the whole group" in "team" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 13, 5);
+    unit.add(ptrof(us), ptrof(m), 12, 5);
+    unit.add(ptrof(us), ptrof(m), 12, 6);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 3);
+    assert(us.all[2].route.count == 3);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    for 0..<3 -> sint i { assert(us.all[i].route.count == 1); }
 }
