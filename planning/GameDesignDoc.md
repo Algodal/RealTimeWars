@@ -31,8 +31,11 @@ All **Decided**.
 - As in Advance Wars, an arrow follows the cursor tile by tile, so the player sees and chooses the
   exact route. It is never just a straight line to the goal.
 - Moving back along the arrow shortens it. A route longer than the unit can move becomes the shortest
-  one. A left click gives the order, a right click cancels. The first unit moves 3 tiles, as Advance
-  Wars infantry. **(To test)**
+  one. The first unit moves 3 tiles, as Advance Wars infantry. **(Decided)**
+- A left click gives the order, and the unit stays selected. **(To test)**
+- Exact routes: shift and left click fixes the route tile by tile. When the movement runs out, the last
+  tile is the final one. A route never crosses itself. **(To test)**
+- Right click is undo: the order first, then each fixed tile, then the selection. **(To test)**
 - During play, events may stop a unit or divert its path.
 
 ### Ending a round (Decided)

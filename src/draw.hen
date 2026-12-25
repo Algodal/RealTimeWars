@@ -86,13 +86,22 @@ proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, v
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
     draw_map(ren, m, v, hover);
-    if o^.active then draw_reach(ren, m, ptrof(o^.reach), v);
+    if o^.active and not o^.given then draw_reach(ren, m, ptrof(o^.reach), v);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
         if o^.active and i == o^.selected then continue;
         draw_route(ren, ptrof(us^.all[i].route), v, {1.0, 0.86, 0.62, 1.0});
     }
-    if o^.active then draw_route(ren, ptrof(o^.arrow), v, {0.95, 0.35, 0.2, 1.0});
+    if o^.active {
+        draw_route(ren, ptrof(o^.arrow), v, {0.95, 0.35, 0.2, 1.0});
+        # -- a white dot on every pinned tile, but not under the arrow's head
+        for 1..<o^.pins + 1 -> sint i {
+            sint end = i < o^.pins ? o^.before[i] : o^.pinned.count;
+            if end < 2 or (o^.given and end == o^.arrow.count) then continue;
+            map.Cell c = o^.arrow.cells[end - 1];
+            circle(ren, view.left_of(v, c.x) + v.tile / 2.0, view.top_of(v, c.y) + v.tile / 2.0, v.tile * 0.13, {1.0, 1.0, 1.0, 1.0});
+        }
+    }
     draw_units(ren, us, v, o^.active ? o^.selected : unit.NOBODY);
     sdl.RenderPresent(ren);
 }

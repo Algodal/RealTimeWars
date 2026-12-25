@@ -1,90 +1,304 @@
 # -- Giving orders: who is selected and the arrow being drawn. Rules only, no SDL.
+# --
+# -- A route is drawn in parts. Pinning a tile fixes the route up to it, and the
+# -- next part starts there. Giving the order pins the last part. Undo takes back
+# -- one pin at a time, then deselects.
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
 
 type Orders as struct {
     bool active;          # -- a unit is selected
-    sint selected;        # -- which one
-    path.Reach reach;     # -- where it can go
-    path.Path arrow;      # -- the route being drawn
+    bool given;           # -- its order is given: the arrow no longer follows the cursor
+    sint selected;        # -- which unit
+    path.Path arrow;      # -- the whole route shown: pinned, then loose
+    path.Path pinned;     # -- the part that is fixed
+    path.Path loose;      # -- the part that follows the cursor
+    path.Reach reach;     # -- where the loose part can go
+    sint left;            # -- how much movement it has
+    sint pins;
+    [33 sint] before;     # -- how long pinned was before each pin
 };
+
+# -- start a loose part where the pinned one ends
+proc loosen as (^Orders o, ^unit.Units us, ^map.Map m) {
+    map.Cell end = path.last(ptrof(o^.pinned));
+    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m);
+    o^.loose = path.start(end.x, end.y);
+    o^.arrow = o^.pinned;
+    path.explore_past(ptrof(o^.reach), m, end.x, end.y, o^.left, ptrof(o^.pinned));
+}
+
+proc put_pin as (^Orders o) {
+    o^.before[o^.pins] = o^.pinned.count;
+    o^.pins += 1;
+    o^.pinned = o^.arrow;
+}
+
+proc give as (^Orders o, ^unit.Units us) {
+    put_pin(o);
+    us^.all[o^.selected].route = o^.arrow;
+    o^.given = true;
+}
+
+# -- select a unit. One that has an order shows it, ready to be undone
+proc pick as (^Orders o, ^unit.Units us, ^map.Map m, sint u) {
+    o^.active = true;
+    o^.given = false;
+    o^.selected = u;
+    o^.pins = 0;
+    o^.pinned = path.start(us^.all[u].x, us^.all[u].y);
+    loosen(o, us, m);
+    if us^.all[u].route.count < 2 then return;
+    o^.arrow = us^.all[u].route;
+    give(o, us);
+}
 
 # -- the cursor is on x, y: draw the arrow to it
 proc hover as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
-    if not o^.active then return;
-    path.follow(ptrof(o^.arrow), ptrof(o^.reach), m, us^.all[o^.selected].move, x, y);
+    # unused us;
+    if not o^.active or o^.given then return;
+    path.follow(ptrof(o^.loose), ptrof(o^.reach), m, o^.left, x, y);
+    o^.arrow = o^.pinned;
+    path.join(ptrof(o^.arrow), ptrof(o^.loose));
 }
 
-# -- with nobody selected, select the unit clicked. Otherwise the click gives the
-# -- order; on the unit itself that is to stay, and out of reach it only deselects
+# -- select a unit, or give the selected one its order: go to x, y. On the unit
+# -- itself the order is to stay. Out of reach, or once the order is given, a click
+# -- lets go of the unit and selects the one clicked, if any
 proc click as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
-    if o^.active {
+    if o^.active and not o^.given and path.can_reach(ptrof(o^.reach), x, y) {
         hover(o, us, m, x, y);
-        if path.can_reach(ptrof(o^.reach), x, y) then us^.all[o^.selected].route = o^.arrow;
-        o^.active = false;
+        give(o, us);
         return;
     }
+    o^.active = false;
     sint u = unit.unit_at(us, x, y);
-    if u == unit.NOBODY then return;
-    o^.active = true;
-    o^.selected = u;
-    o^.arrow = path.start(x, y);
-    path.explore(ptrof(o^.reach), m, x, y, us^.all[u].move);
+    if u != unit.NOBODY then pick(o, us, m, u);
 }
 
-proc cancel as (^Orders o) { o^.active = false; }
+# -- pin the route as far as x, y and draw on from there. With no movement left,
+# -- this was the last tile: the order is given
+proc pin as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
+    if not o^.active { click(o, us, m, x, y); return; }
+    if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
+    hover(o, us, m, x, y);
+    if o^.loose.count < 2 then return;    # -- pinned here already
+    if path.length(ptrof(o^.arrow), m) >= us^.all[o^.selected].move { give(o, us); return; }
+    put_pin(o);
+    loosen(o, us, m);
+}
 
-# export { Orders; hover; click; cancel; };
+# -- take back the last pin, and the order if it was given; with none, deselect
+proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
+    if not o^.active then return;
+    if o^.pins == 0 { o^.active = false; return; }
+    if o^.given {
+        o^.given = false;
+        us^.all[o^.selected].route = path.start(us^.all[o^.selected].x, us^.all[o^.selected].y);
+    }
+    o^.pins -= 1;
+    o^.pinned.count = o^.before[o^.pins];
+    loosen(o, us, m);
+}
+
+# export { Orders; hover; click; pin; undo; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
-    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
-    assert(o.active and o.selected == a);
+    assert(o.active and not o.given and o.selected == a);
     assert(o.arrow.count == 1);
     assert(path.can_reach(ptrof(o.reach), 10, 5));
 }
 
-# test "clicking where the arrow ends gives the order" in "order" {
+# test "clicking a tile gives the order and keeps the unit selected" in "order" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
-    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     hover(ptrof(o), ptrof(us), ptrof(m), 7, 6);
     hover(ptrof(o), ptrof(us), ptrof(m), 8, 6);
     click(ptrof(o), ptrof(us), ptrof(m), 8, 6);
-    assert(not o.active);
+    assert(o.active and o.given);
     assert(us.all[a].route.count == 3);
     assert(us.all[a].route.cells[1].x == 7 and us.all[a].route.cells[1].y == 6);
     assert(us.all[a].x == 7 and us.all[a].y == 5);    # -- it has not moved yet
 }
 
-# test "cancel keeps the order given before" in "order" {
+# test "a given order no longer follows the cursor" in "order" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
-    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
-    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
-    hover(ptrof(o), ptrof(us), ptrof(m), 7, 4);
-    cancel(ptrof(o));
-    assert(not o.active);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 3);
+    assert(o.arrow.count == 3);
     assert(us.all[a].route.count == 3);
+}
+
+# test "undo takes the order back and draws again" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(o.active and not o.given);
+    assert(us.all[a].route.count == 1);
+    assert(o.arrow.count == 1);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 4);
+    assert(o.arrow.count == 2);
+}
+
+# test "an old order never comes back after undo" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 10, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 14, 9);
+    assert(not o.active);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    assert(o.given);
+    assert(o.arrow.count == 4);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 4);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(not o.active);
+    assert(us.all[a].route.count == 1);
+}
+
+# test "undo with nothing to take back deselects" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(not o.active);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(not o.active);
+    assert(us.all[a].route.count == 1);
+}
+
+# test "pins choose the exact route" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    assert(o.active and not o.given);
+    hover(ptrof(o), ptrof(us), ptrof(m), 9, 6);
+    assert(o.arrow.count == 4);
+    click(ptrof(o), ptrof(us), ptrof(m), 9, 6);
+    assert(us.all[a].route.count == 4);
+    assert(us.all[a].route.cells[1].x == 7 and us.all[a].route.cells[1].y == 6);
+    assert(us.all[a].route.cells[2].x == 8 and us.all[a].route.cells[2].y == 6);
+}
+
+# test "after a pin only the movement left can be used" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    assert(path.can_reach(ptrof(o.reach), 7, 8));
+    assert(not path.can_reach(ptrof(o.reach), 7, 9));
+    assert(not path.can_reach(ptrof(o.reach), 7, 5));    # -- never back over the route
+}
+
+# test "the pin that uses up the movement gives the order" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    pin(ptrof(o), ptrof(us), ptrof(m), 9, 6);
+    assert(o.active and o.given);
+    assert(us.all[a].route.count == 4);
+    assert(us.all[a].route.cells[3].x == 9 and us.all[a].route.cells[3].y == 6);
+}
+
+# test "undo takes back one pin at a time" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 6);
+    pin(ptrof(o), ptrof(us), ptrof(m), 9, 6);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(not o.given);
+    assert(us.all[a].route.count == 1);
+    assert(o.arrow.count == 3);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(o.arrow.count == 2);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(o.arrow.count == 1);
+    assert(o.active);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(not o.active);
+}
+
+# test "pinning the same tile twice, or out of reach, does nothing" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    assert(o.pins == 1);
+    pin(ptrof(o), ptrof(us), ptrof(m), 14, 9);
+    assert(o.active and o.pins == 1);
+}
+
+# test "clicking the last pin ends the route there" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    pin(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    assert(o.given);
+    assert(us.all[a].route.count == 2);
+    undo(ptrof(o), ptrof(us), ptrof(m));
+    assert(o.pins == 1);
+    assert(o.arrow.count == 2);
 }
 
 # test "clicking out of reach deselects and gives no order" in "order" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
-    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     hover(ptrof(o), ptrof(us), ptrof(m), 8, 5);
@@ -97,12 +311,10 @@ proc cancel as (^Orders o) { o^.active = false; }
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
-    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);    # -- it moves 3
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
-    click(ptrof(o), ptrof(us), ptrof(m), 9, 5);
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
-    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
-    assert(not o.active);
+    assert(o.given);
     assert(us.all[a].route.count == 1);
 }

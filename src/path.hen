@@ -37,8 +37,29 @@ proc length as (^Path p, ^map.Map m) sint {
     return sum;
 }
 
+proc has as (^Path p, sint x, sint y) bool {
+    for 0..<p^.count -> sint i {
+        if p^.cells[i].x == x and p^.cells[i].y == y then return true;
+    }
+    return false;
+}
+
+# -- put more on the end of p; more starts on the tile where p ends
+proc join as (^Path p, ^Path more) {
+    for 1..<more^.count -> sint i {
+        p^.cells[p^.count] = more^.cells[i];
+        p^.count += 1;
+    }
+}
+
 # -- find every tile within move of x, y
 proc explore as (^Reach r, ^map.Map m, sint x, sint y, sint move) {
+    Path nothing;
+    explore_past(r, m, x, y, move, ptrof(nothing));
+}
+
+# -- the same, never stepping on the tiles of a route already drawn
+proc explore_past as (^Reach r, ^map.Map m, sint x, sint y, sint move, ^Path drawn) {
     for 0..<map.MAX_ROWS -> sint i { r^.spent[i] = CANNOT; }
     r^.spent[y][x] = 0;
     # -- spread one step further each time round, until nothing gets cheaper
@@ -47,6 +68,7 @@ proc explore as (^Reach r, ^map.Map m, sint x, sint y, sint move) {
         more = false;
         for 0..<m^.rows -> sint ty {
             for 0..<m^.cols -> sint tx {
+                if has(drawn, tx, ty) then continue;
                 sint best = r^.spent[ty][tx];
                 if tx > 0           and r^.spent[ty][tx - 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx - 1] + cost(m, tx, ty);
                 if tx < m^.cols - 1 and r^.spent[ty][tx + 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx + 1] + cost(m, tx, ty);
@@ -106,7 +128,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
         }
         if crossed then continue;
 
-        if p^.count > MAX_STEPS or length(p, m) + cost(m, next.x, next.y) > move {
+        if p^.count > MAX_STEPS or not can_reach(r, next.x, next.y) or length(p, m) + cost(m, next.x, next.y) > move {
             p^ = shortest(r, m, x, y);
             return;
         }
@@ -115,7 +137,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     }
 }
 
-# export { MAX_STEPS; Path; Reach; start; last; length; explore; can_reach; shortest; follow; };
+# export { MAX_STEPS; Path; Reach; start; last; length; has; join; explore; explore_past; can_reach; shortest; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;
@@ -237,4 +259,23 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
     follow(ptrof(p), ptrof(r), ptrof(m), 3, 14, 9);
     assert(p.count == 2);
+}
+
+# test "a new part goes around the route already drawn" in "path" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    Path drawn = start(7, 5);
+    drawn.cells[1] = {8, 5};
+    drawn.count = 2;
+    Reach r;
+    explore_past(ptrof(r), ptrof(m), 8, 5, 4, ptrof(drawn));
+    assert(can_reach(ptrof(r), 8, 5));
+    assert(not can_reach(ptrof(r), 7, 5));
+    Path p = start(8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), 4, 6, 5);    # -- straight there is through 7, 5
+    assert(p.count == 5);
+    assert(not has(ptrof(p), 7, 5));
+    join(ptrof(drawn), ptrof(p));
+    assert(drawn.count == 6);
+    assert(last(ptrof(drawn)).x == 6 and last(ptrof(drawn)).y == 5);
 }

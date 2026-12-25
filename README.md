@@ -39,7 +39,9 @@ to the test list in `CMakeLists.txt`.
 | Left click a unit | select it: the tiles it can reach light up |
 | Move the mouse | draw its arrow, tile by tile |
 | Left click a lit tile | give the order; on the unit itself, stay |
-| Left click elsewhere, right click | cancel |
+| Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
+| Right click | undo: the order, then each fixed tile, then the selection |
+| Left click out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F11 | fullscreen on and off |
