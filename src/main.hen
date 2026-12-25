@@ -5,6 +5,8 @@
 # import module "./unit" as unit;
 # import module "./order" as order;
 # import module "./round" as round;
+# import module "./group" as group;
+# import module "./menu" as menu;
 # import module "./draw" as draw;
 # import module "./report" as report;
 
@@ -19,6 +21,8 @@ map.Map field;
 unit.Units units;
 order.Orders orders;
 round.Round game;
+group.Groups groups;
+menu.Menu popup;
 view.View camera;
 
 # -- what the player is holding down
@@ -28,6 +32,8 @@ type Held as struct {
     bool drag;
 };
 Held held;
+r032 mouse_x;    # -- the cursor, in the game's own pixels
+r032 mouse_y;
 bool fullscreen;
 bool quit;
 
@@ -42,7 +48,37 @@ proc start as () {
     place(14, 9);
     place(14, 11);
     place(17, 8);
+    place(12, 10);
+    place(13, 11);
+    place(15, 10);
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
+}
+
+# -- ---- groups and the menu ---------------------------------------------------
+proc do_item as (menu.Item it, sint u) {
+    if not it.on then return;
+    if it.act == menu.Action.CREATE then group.create(ptrof(groups), u);
+    if it.act == menu.Action.JOIN   then group.join(ptrof(groups), ptrof(units), it.group, u);
+    if it.act == menu.Action.LEAVE  then group.leave(ptrof(groups), u);
+    if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
+    if it.act == menu.Action.MOVE and not orders.active then
+        order.click(ptrof(orders), ptrof(units), ptrof(field), units.all[u].x, units.all[u].y);
+}
+
+# -- a shortcut works on the menu's unit, else the selected one, else the one
+# -- under the cursor
+proc shortcut as (menu.Action act) {
+    sint u = popup.unit;
+    if not popup.open {
+        map.Cell c = view.cell_at(camera, mouse_x, mouse_y);
+        u = orders.active ? orders.selected : unit.unit_at(ptrof(units), c.x, c.y);
+    }
+    if u == unit.NOBODY then return;
+    menu.Menu now;
+    menu.fill(ptrof(now), ptrof(groups), ptrof(units), u);
+    sint i = menu.find(ptrof(now), act);
+    if i != -1 then do_item(now.items[i], u);
+    popup.open = false;
 }
 
 # -- ---- input -----------------------------------------------------------------
@@ -56,8 +92,20 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if k == sdl.SDLK_RSHIFT then held.shift_r = down;
     if not down or e^.key.repeat then return;
 
-    if k == sdl.SDLK_ESCAPE then quit = true;
+    if k == sdl.SDLK_ESCAPE {
+        if popup.open { popup.open = false; } else { quit = true; }
+    }
+    if not game.running {
+        if k == sdl.SDLK_M then shortcut(MOVE);
+        if k == sdl.SDLK_G then shortcut(CREATE);
+        if k == sdl.SDLK_J then shortcut(JOIN);
+        if k == sdl.SDLK_R then shortcut(LEAVE);
+        if k == sdl.SDLK_L then shortcut(LEAD);
+        if k == sdl.SDLK_TAB and orders.active then
+            order.switch_to(ptrof(orders), ptrof(units), ptrof(field), group.next_member(ptrof(groups), orders.selected));
+    }
     if k == sdl.SDLK_SPACE and not game.running {
+        popup.open = false;
         order.let_go(ptrof(orders));
         round.begin(ptrof(game));
     }
@@ -68,14 +116,33 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
 }
 
 # -- left: select a unit, then give its order. shift + left: pin the route tile
-# -- by tile. right: undo. middle: drag the map. No orders while a round plays
+# -- by tile. right: undo, or with nobody selected the menu of the unit clicked.
+# -- middle: drag the map. No orders while a round plays
 proc on_press as (^sdl.Event e) {
     if e^.button.button == sdl.BUTTON_MIDDLE then held.drag = true;
     if game.running then return;
     map.Cell c = view.cell_at(camera, e^.button.x, e^.button.y);
+    sint u = unit.unit_at(ptrof(units), c.x, c.y);
+    if popup.open and e^.button.button == sdl.BUTTON_LEFT {
+        sint i = menu.item_at(ptrof(popup), e^.button.x, e^.button.y);
+        if i != -1 {
+            if not popup.items[i].on then return;    # -- grey: nothing happens
+            do_item(popup.items[i], popup.unit);
+        }
+        popup.open = false;
+        return;
+    }
     if e^.button.button == sdl.BUTTON_LEFT {
+        if u != unit.NOBODY and orders.active and group.together(ptrof(groups), orders.selected, u) {
+            if order.switch_to(ptrof(orders), ptrof(units), ptrof(field), u) then return;
+        }
         if held.shift_l or held.shift_r { order.pin(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
         else { order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
+    }
+    if e^.button.button == sdl.BUTTON_RIGHT and not orders.active {
+        popup.open = false;
+        if u != unit.NOBODY then menu.show(ptrof(popup), ptrof(groups), ptrof(units), u, e^.button.x, e^.button.y, SCREEN_W, SCREEN_H);
+        return;
     }
     if e^.button.button == sdl.BUTTON_RIGHT {
         order.undo(ptrof(orders), ptrof(units), ptrof(field));
@@ -119,15 +186,11 @@ proc move_camera as (r032 dt) {
     camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
 }
 
-# -- the tile under the cursor
-proc cursor as (^sdl.Renderer ren) map.Cell {
+proc find_cursor as (^sdl.Renderer ren) {
     r032 wx;
     r032 wy;
-    r032 x;
-    r032 y;
     sdl.GetMouseState(ptrof(wx), ptrof(wy));
-    sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(x), ptrof(y));
-    return view.cell_at(camera, x, y);
+    sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(mouse_x), ptrof(mouse_y));
 }
 
 # -- ---- the main loop ---------------------------------------------------------
@@ -174,7 +237,11 @@ proc main as () s032 {
         move_camera(dt);
 
         # -- log a failing screen once, not on every frame
-        bool ok = draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(game), camera, cursor(ren));
+        find_cursor(ren);
+        draw.begin(ren);
+        draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, view.cell_at(camera, mouse_x, mouse_y));
+        draw.panels(ren, ptrof(game), ptrof(popup), mouse_x, mouse_y);
+        bool ok = sdl.RenderPresent(ren);
         if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
         shown = ok;
         sdl.Delay(1);

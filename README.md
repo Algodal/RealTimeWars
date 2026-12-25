@@ -40,13 +40,16 @@ to the test list in `CMakeLists.txt`.
 | Move the mouse | draw its arrow, tile by tile |
 | Left click a lit tile | give the order; on the unit itself, stay |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
-| Right click | undo: the order, then each fixed tile, then the selection |
+| Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
+| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group, make leader |
+| M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
+| Left click a member of the selected group, or Tab | make it the active unit |
 | Space | play the round: every unit carries out its order |
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F11 | fullscreen on and off |
-| Esc | quit |
+| Esc | close the menu, or quit |
 
 ## Source
 
@@ -55,6 +58,8 @@ to the test list in `CMakeLists.txt`.
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
+| `src/group.hen` | groups: members and leader (rules, no SDL) |
+| `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |
 | `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |

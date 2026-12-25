@@ -87,6 +87,15 @@ March rules:
 ### Groups
 
 - A group of units takes orders as if it were one unit; positioning is automatic. **(Decided)**
+- A right click on a unit, with nothing selected, opens its menu: move, create group, add to group,
+  remove from group, make leader. What does not apply is grey. Each has a key too. **(To test)**
+- A group has 1 to 6 members. The first one leads, and any member can be made leader. When the leader
+  leaves, the next member leads. **(To test)**
+- To join, a unit must be within 2 tiles, as walked, of any member. **(To test)**
+- Every group has its own shade. **(To test)**
+- Selecting a member selects the whole group. The unit clicked is the active one; it can be changed.
+  Orders are given to the active unit and the others follow relative to it. **(Selecting: To test.
+  Following: next)**
 - Its units work together, cover each other's weaknesses and attack together. **(To test)**
 - Passive rules cover what happens when a group is separated. **(Later)**
 
@@ -210,7 +219,7 @@ The game loop comes first, as small as possible.
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
 | 7 | Passive commands, starting with stay put | |
-| 8 | Group commands | |
+| 8 | Groups: creating them (in review), then moving as one | |
 | 9 | Debug mode | |
 | 10 | Terrain, saved maps, developer map editor | |
 | 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |

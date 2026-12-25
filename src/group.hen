@@ -1,0 +1,259 @@
+# -- Groups of units: who is in which, and who leads. Rules only, no SDL.
+# import module "./map" as map;
+# import module "./unit" as unit;
+
+sint MAX_GROUPS  as unit.MAX_UNITS;    # -- every unit could have its own
+sint MAX_MEMBERS as 6;
+sint MAX_APART   as 2;                 # -- in tiles walked: how near a unit must be to a member to join
+sint NONE        as -1;                # -- no group
+
+type Group as struct {
+    sint count;                    # -- 0: this group is not in use
+    [MAX_MEMBERS sint] members;    # -- units, in the order they joined; the leader is first
+};
+
+type Groups as struct {
+    [MAX_GROUPS Group] all;    # -- a group is known by its index here
+};
+
+# -- the group a unit is in, or NONE
+proc group_of as (^Groups gs, sint u) sint {
+    for 0..<MAX_GROUPS -> sint g {
+        for 0..<gs^.all[g].count -> sint i {
+            if gs^.all[g].members[i] == u then return g;
+        }
+    }
+    return NONE;
+}
+
+proc together as (^Groups gs, sint a, sint b) bool {
+    sint g = group_of(gs, a);
+    return g != NONE and g == group_of(gs, b);
+}
+
+proc is_leader as (^Groups gs, sint u) bool {
+    sint g = group_of(gs, u);
+    if g == NONE then return false;
+    return gs^.all[g].members[0] == u;
+}
+
+# -- the member after this one, going round; the unit itself when it is alone
+proc next_member as (^Groups gs, sint u) sint {
+    sint g = group_of(gs, u);
+    if g == NONE then return u;
+    for 0..<gs^.all[g].count - 1 -> sint i {
+        if gs^.all[g].members[i] == u then return gs^.all[g].members[i + 1];
+    }
+    return gs^.all[g].members[0];
+}
+
+# -- a new group of one, which it leads. Not for a unit already in a group
+proc create as (^Groups gs, sint u) bool {
+    if group_of(gs, u) != NONE then return false;
+    for 0..<MAX_GROUPS -> sint g {
+        if gs^.all[g].count > 0 then continue;
+        gs^.all[g].members[0] = u;
+        gs^.all[g].count = 1;
+        return true;
+    }
+    return false;
+}
+
+# -- in no group yet, with room in this one, and near one of its members
+proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
+    if group_of(gs, u) != NONE then return false;
+    if gs^.all[g].count == 0 or gs^.all[g].count == MAX_MEMBERS then return false;
+    for 0..<gs^.all[g].count -> sint i {
+        sint m = gs^.all[g].members[i];
+        sint dx = us^.all[m].x - us^.all[u].x;
+        sint dy = us^.all[m].y - us^.all[u].y;
+        if (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= MAX_APART then return true;
+    }
+    return false;
+}
+
+proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
+    if not can_join(gs, us, g, u) then return false;
+    gs^.all[g].members[gs^.all[g].count] = u;
+    gs^.all[g].count += 1;
+    return true;
+}
+
+# -- take a unit out. The next member leads if it led; the last one out ends the group
+proc leave as (^Groups gs, sint u) bool {
+    sint g = group_of(gs, u);
+    if g == NONE then return false;
+    sint kept = 0;
+    for 0..<gs^.all[g].count -> sint i {
+        if gs^.all[g].members[i] == u then continue;
+        gs^.all[g].members[kept] = gs^.all[g].members[i];
+        kept += 1;
+    }
+    gs^.all[g].count = kept;
+    return true;
+}
+
+# -- make a member its group's leader; the others keep their order
+proc lead as (^Groups gs, sint u) bool {
+    sint g = group_of(gs, u);
+    if g == NONE or is_leader(gs, u) then return false;
+    sint moving = u;
+    for 0..<gs^.all[g].count -> sint i {
+        sint was = gs^.all[g].members[i];
+        gs^.all[g].members[i] = moving;
+        if was == u then return true;
+        moving = was;
+    }
+    return true;
+}
+
+# export { MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; can_join; join; leave; lead; };
+
+# test "a unit starts in no group and can make one of its own" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    Groups gs;
+    assert(group_of(ptrof(gs), 0) == NONE);
+    assert(create(ptrof(gs), 0));
+    assert(group_of(ptrof(gs), 0) == 0);
+    assert(is_leader(ptrof(gs), 0));
+    assert(not create(ptrof(gs), 0));    # -- it has one
+}
+
+# test "a unit near a member joins, and the first member leads" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 1);
+    unit.add(ptrof(us), ptrof(m), 4, 2);
+    Groups gs;
+    create(ptrof(gs), 0);
+    assert(join(ptrof(gs), ptrof(us), 0, 1));
+    assert(join(ptrof(gs), ptrof(us), 0, 2));    # -- far from the leader, near unit 1
+    assert(together(ptrof(gs), 0, 2));
+    assert(is_leader(ptrof(gs), 0) and not is_leader(ptrof(gs), 1));
+}
+
+# test "a unit too far away cannot join" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 3, 2);
+    unit.add(ptrof(us), ptrof(m), 1, 4);
+    Groups gs;
+    create(ptrof(gs), 0);
+    assert(not can_join(ptrof(gs), ptrof(us), 0, 1));    # -- three steps
+    assert(not join(ptrof(gs), ptrof(us), 0, 2));
+    assert(group_of(ptrof(gs), 1) == NONE);
+}
+
+# test "a unit is in one group at a time" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 2, 1);
+    Groups gs;
+    create(ptrof(gs), 0);
+    create(ptrof(gs), 1);
+    assert(not together(ptrof(gs), 0, 1));
+    assert(not join(ptrof(gs), ptrof(us), 0, 1));
+    leave(ptrof(gs), 1);
+    assert(join(ptrof(gs), ptrof(us), 0, 1));
+}
+
+# test "six members and no more" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    Groups gs;
+    create(ptrof(gs), 0);
+    for 1..<6 -> sint i { assert(join(ptrof(gs), ptrof(us), 0, i)); }
+    assert(not join(ptrof(gs), ptrof(us), 0, 6));
+    assert(gs.all[0].count == MAX_MEMBERS);
+}
+
+# test "nobody joins a group that does not exist" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    Groups gs;
+    assert(not join(ptrof(gs), ptrof(us), 3, 0));
+    assert(not leave(ptrof(gs), 0));
+    assert(not lead(ptrof(gs), 0));
+    assert(create(ptrof(gs), 0));
+}
+
+# test "when the leader leaves, the next member leads" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    Groups gs;
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    assert(leave(ptrof(gs), 0));
+    assert(group_of(ptrof(gs), 0) == NONE);
+    assert(is_leader(ptrof(gs), 1));
+    assert(gs.all[0].count == 2);
+}
+
+# test "the last one out ends the group, and its place is used again" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    Groups gs;
+    create(ptrof(gs), 0);
+    assert(leave(ptrof(gs), 0));
+    assert(gs.all[0].count == 0);
+    create(ptrof(gs), 1);
+    assert(group_of(ptrof(gs), 1) == 0);
+}
+
+# test "any member can be made leader" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    Groups gs;
+    create(ptrof(gs), 0);
+    for 1..<4 -> sint i { join(ptrof(gs), ptrof(us), 0, i); }
+    assert(lead(ptrof(gs), 2));
+    assert(is_leader(ptrof(gs), 2) and not is_leader(ptrof(gs), 0));
+    assert(gs.all[0].count == 4);
+    assert(gs.all[0].members[1] == 0 and gs.all[0].members[2] == 1 and gs.all[0].members[3] == 3);
+    assert(not lead(ptrof(gs), 2));    # -- it leads already
+}
+
+# test "going round the members" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    Groups gs;
+    assert(next_member(ptrof(gs), 0) == 0);
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    assert(next_member(ptrof(gs), 0) == 1 and next_member(ptrof(gs), 1) == 0);
+}
