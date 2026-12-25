@@ -190,7 +190,7 @@ The game loop comes first, as small as possible.
 | 1 | Blank map | done |
 | 2 | One unit, selectable | done |
 | 3 | Camera: window, zoom, moving the map | done |
-| 4 | Path arrow | in review |
+| 4 | Path arrow | done; exact routes in review |
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
 | 6 | Passive commands, starting with stay put | |
 | 7 | Several units with their own commands, moving at once | |
