@@ -7,12 +7,12 @@ sint CANNOT     as 9999;    # -- the cost of a tile that cannot be entered
 # -- a route: cells[0] is where the unit stands, cells[count - 1] where it ends
 type Path as struct {
     sint count;
-    [33 map.Cell] cells;
+    [MAX_STEPS + 1 map.Cell] cells;
 };
 
 # -- what it costs to walk to each tile; CANNOT when it is too far
 type Reach as struct {
-    [64 [64 sint]] spent;    # -- spent[y][x]
+    [map.MAX_ROWS [map.MAX_COLS sint]] spent;    # -- spent[y][x]
 };
 
 proc start as (sint x, sint y) Path {

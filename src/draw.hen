@@ -7,6 +7,7 @@
 # import module "./order" as order;
 # import module "./round" as round;
 
+sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
 
 proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, map.Cell hover) {
@@ -21,16 +22,16 @@ proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, map.Cell hover) {
 }
 
 proc circle as (^sdl.Renderer ren, r032 x, r032 y, r032 radius, sdl.FColor c) {
-    [72 sdl.Vertex] v;    # -- 24 triangles around the middle
-    for 0..<24 -> sint i {
-        r032 a = 6.2832 * i / 24.0;
-        r032 b = 6.2832 * (i + 1) / 24.0;
+    [SIDES * 3 sdl.Vertex] v;
+    for 0..<SIDES -> sint i {
+        r032 a = 6.2832 * i / SIDES;
+        r032 b = 6.2832 * (i + 1) / SIDES;
         v[i * 3].position = {x, y};
         v[i * 3 + 1].position = {x + radius * sdl.cosf(a), y + radius * sdl.sinf(a)};
         v[i * 3 + 2].position = {x + radius * sdl.cosf(b), y + radius * sdl.sinf(b)};
         for 0..<3 -> sint k { v[i * 3 + k].color = c; }
     }
-    sdl.RenderGeometry(ren, 0, ptrof(v[0]), 72, 0, 0);
+    sdl.RenderGeometry(ren, 0, ptrof(v[0]), SIDES * 3, 0, 0);
 }
 
 # -- placeholder: a unit is a blue circle, with a white ring when selected
@@ -103,7 +104,8 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r) {
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
 }
 
-proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^round.Round r, view.View v, map.Cell hover) {
+# -- draw everything; false when it could not be shown
+proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^round.Round r, view.View v, map.Cell hover) bool {
     sdl.SetRenderDrawBlendMode(ren, sdl.BLENDMODE_BLEND);
     sdl.SetRenderDrawColor(ren, 34, 40, 49, 255);
     sdl.RenderClear(ren);
@@ -126,7 +128,7 @@ proc frame as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     }
     draw_units(ren, us, v, o^.active ? o^.selected : unit.NOBODY);
     draw_round(ren, r);
-    sdl.RenderPresent(ren);
+    return sdl.RenderPresent(ren);
 }
 
 # export { frame; };

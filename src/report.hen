@@ -1,0 +1,22 @@
+# -- Telling the player and the log that something went wrong. Call these right
+# -- after the SDL call that failed: the reason comes from SDL.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+
+# -- SDL_GetError again, saying that its text ends in 0: heni leaves that out
+# import label "SDL_GetError": proc reason as @(.callconv("C")) () @(.ro, .nullterm) Raw<^[data]>;
+
+sint APP as 0;    # -- SDL_LOG_CATEGORY_APPLICATION
+
+# -- the game cannot go on: log it and show it, since a player may see no log
+proc fatal as (@(.ro, .nullterm) Raw<^[data]> what) {
+    var why = reason();
+    sdl.LogCritical(APP, @(.direct) ptrof("%s: %s" 0), what, why);
+    sdl.ShowSimpleMessageBox(sdl.MESSAGEBOX_ERROR, what, why, 0);
+}
+
+# -- something is missing but the game can go on: only log it
+proc warn as (@(.ro, .nullterm) Raw<^[data]> what) {
+    sdl.LogWarn(APP, @(.direct) ptrof("%s: %s" 0), what, reason());
+}
+
+# export { fatal; warn; };

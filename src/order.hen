@@ -17,7 +17,7 @@ type Orders as struct {
     path.Reach reach;     # -- where the loose part can go
     sint left;            # -- how much movement it has
     sint pins;
-    [33 sint] before;     # -- how long pinned was before each pin
+    [path.MAX_STEPS + 1 sint] before;     # -- how long pinned was before each pin
 };
 
 # -- start a loose part where the pinned one ends
@@ -64,13 +64,14 @@ proc hover as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
 }
 
 # -- select a unit, or give the selected one its order: go to x, y. On the unit
-# -- itself the order is to stay. Another unit clicked is selected instead, and a
-# -- tile another unit is going to is refused. Out of reach, or once the order is
-# -- given, a click lets go of the unit
+# -- itself the order is to stay. A tile another unit is on or going to is
+# -- refused: no other unit can be selected while this one still needs its order.
+# -- Out of reach, or once the order is given, a click lets go of the unit
 proc click as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
     bool other = u != unit.NOBODY and u != o^.selected;
-    if o^.active and not o^.given and not other and path.can_reach(ptrof(o^.reach), x, y) {
+    if o^.active and not o^.given and other then return;
+    if o^.active and not o^.given and path.can_reach(ptrof(o^.reach), x, y) {
         if unit.taken(us, x, y, o^.selected) then return;
         hover(o, us, m, x, y);
         give(o, us);
@@ -328,17 +329,37 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     assert(us.all[a].route.count == 1);
 }
 
-# test "clicking another unit selects it, and gives no order" in "several" {
+# test "while a route is drawn, another unit cannot be selected" in "several" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
     sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
-    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);    # -- beside it
+    unit.add(ptrof(us), ptrof(m), 8, 5);     # -- within reach
+    unit.add(ptrof(us), ptrof(m), 14, 9);    # -- out of reach
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    hover(ptrof(o), ptrof(us), ptrof(m), 7, 6);
     click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
-    assert(o.active and not o.given and o.selected == b);
+    assert(o.active and not o.given and o.selected == a and o.arrow.count == 2);
+    click(ptrof(o), ptrof(us), ptrof(m), 14, 9);
+    assert(o.active and not o.given and o.selected == a and o.arrow.count == 2);
     assert(us.all[a].route.count == 1);
+}
+
+# test "once its order is given, or it is let go, another can be selected" in "several" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    sint a = unit.add(ptrof(us), ptrof(m), 7, 5);
+    sint b = unit.add(ptrof(us), ptrof(m), 8, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 6);    # -- a has its order: nothing left to do
+    click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
+    assert(o.active and o.selected == b);
+    undo(ptrof(o), ptrof(us), ptrof(m));           # -- b let go by hand
+    click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
+    assert(o.active and o.selected == a);
 }
 
 # test "each unit keeps its own order" in "several" {
@@ -432,6 +453,7 @@ proc undo as (^Orders o, ^unit.Units us, ^map.Map m) {
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(m), 7, 5);
     click(ptrof(o), ptrof(us), ptrof(m), 7, 6);
+    undo(ptrof(o), ptrof(us), ptrof(m));
     undo(ptrof(o), ptrof(us), ptrof(m));
     click(ptrof(o), ptrof(us), ptrof(m), 8, 5);
     click(ptrof(o), ptrof(us), ptrof(m), 7, 6);

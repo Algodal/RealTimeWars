@@ -35,6 +35,8 @@ All **Decided**.
 - A left click gives the order, and the unit stays selected. **(Decided)**
 - Exact routes: shift and left click fixes the route tile by tile. When the movement runs out, the last
   tile is the final one. A route never crosses itself. **(Decided)**
+- One unit at a time: while a route is being drawn, no other unit can be selected. The unit is let go
+  when its order is given and there is nothing left to do, or by hand. **(Decided)**
 - Right click is undo: the order first, then each fixed tile, then the selection. **(Decided)**
 - During play, events may stop a unit or divert its path.
 
@@ -141,6 +143,8 @@ March rules:
 - One small feature at a time, reviewed before the next. Refactoring is expected.
 - **Git:** `main` always runs. `feature/<name>` for planned work, `test/<name>` for ideas that may be
   thrown away. An idea is merged only once kept, and this document is updated with the result.
+- Every failure is reported. One that stops the game is logged, shown in a message box and ends with
+  exit code 1; any other is logged as a warning, once.
 - Problems with Hen or its tools are written up in the Hen Compiler project.
 
 ## 8. Libraries

@@ -9,7 +9,7 @@ type Cell as struct { sint x, y; };    # -- a place on the map
 
 type Map as struct {
     sint cols, rows;
-    [64 [64 Tile]] tiles;    # -- tiles[y][x]
+    [MAX_ROWS [MAX_COLS Tile]] tiles;    # -- tiles[y][x]
 };
 
 # -- make the map blank: cols x rows of plain

@@ -36,14 +36,13 @@ to the test list in `CMakeLists.txt`.
 
 | Input | Does |
 |---|---|
-| Left click a unit | select it: the tiles it can reach light up |
+| Left click a unit | select it: the tiles it can reach light up. One at a time: give its order or let it go first |
 | Move the mouse | draw its arrow, tile by tile |
-| Left click another unit | select that one instead |
 | Left click a lit tile | give the order; on the unit itself, stay |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click | undo: the order, then each fixed tile, then the selection |
 | Space | play the round: every unit carries out its order |
-| Left click out of reach | let go of the unit |
+| Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F11 | fullscreen on and off |
@@ -60,7 +59,8 @@ to the test list in `CMakeLists.txt`.
 | `src/unit.hen` | the units on the map (rules, no SDL) |
 | `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |
-| `src/main.hen` | the window and the main loop |
+| `src/report.hen` | logging and showing errors |
+| `src/main.hen` | the window, the input and the main loop |
 
 The design is in `planning/GameDesignDoc.md`. `planning/draft1.hen` is the first quick draft, kept
 to look at; it is not built.
