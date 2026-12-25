@@ -143,7 +143,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     }
 }
 
-# export { MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
+# export { CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;

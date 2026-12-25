@@ -39,6 +39,7 @@ to the test list in `CMakeLists.txt`.
 | Left click a unit | select it: the tiles it can reach light up. One at a time: give its order or let it go first |
 | Move the mouse | draw its arrow, tile by tile |
 | Left click a lit tile | give the order; on the unit itself, stay |
+| Left click an enemy, with a unit selected | target it: chase and attack it, round after round |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
 | Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, and when it shoots |
@@ -63,6 +64,7 @@ to the test list in `CMakeLists.txt`.
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
 | `src/fire.hen` | shooting: when a unit shoots, and at whom (rules, no SDL) |
+| `src/chase.hen` | chasing a target (rules, no SDL) |
 | `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |

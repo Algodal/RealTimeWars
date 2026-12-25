@@ -22,9 +22,28 @@ proc begin as (^unit.Units us) {
 }
 
 proc apart as (^unit.Units us, sint a, sint b) sint {
-    sint dx = us^.all[a].x - us^.all[b].x;
-    sint dy = us^.all[a].y - us^.all[b].y;
+    return steps(us^.all[a].x, us^.all[a].y, us^.all[b].x, us^.all[b].y);
+}
+
+proc steps as (sint ax, sint ay, sint bx, sint by) sint {
+    sint dx = ax - bx;
+    sint dy = ay - by;
     return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+}
+
+# -- from how far a unit attacks
+proc reach_of as (^unit.Units us, sint u) sint {
+    if us^.all[u].fire == unit.Fire.AMBUSH then return CLOSE;
+    return RANGE;
+}
+
+# -- the enemy a unit attacks now, or NOBODY: the one it was told to target when that
+# -- one is in reach, else the closest, but under return fire none
+proc choice as (^unit.Units us, sint u) sint {
+    sint chase = us^.all[u].chase;
+    if chase != unit.NOBODY and apart(us, u, chase) <= reach_of(us, u) then return chase;
+    if us^.all[u].fire == unit.Fire.RETURN then return unit.NOBODY;
+    return closest(us, u, reach_of(us, u));
 }
 
 # -- the closest enemy at most this far away, or NOBODY
@@ -49,12 +68,11 @@ proc shoot as (^unit.Units us) {
     [unit.MAX_UNITS bool] now;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
-        if u^.target != unit.NOBODY or u^.fire == unit.Fire.RETURN then continue;
-        bool hidden = u^.fire == unit.Fire.AMBUSH;
-        u^.target = closest(us, i, hidden ? CLOSE : RANGE);
+        if u^.target != unit.NOBODY then continue;
+        u^.target = choice(us, i);
         if u^.target == unit.NOBODY then continue;
         now[i] = true;
-        if hidden { say(u, STRIKES); } else { say(u, FIRES); }
+        if u^.fire == unit.Fire.AMBUSH { say(u, STRIKES); } else { say(u, FIRES); }
     }
     for 0..<us^.count -> sint i {
         if not now[i] then continue;
@@ -65,7 +83,7 @@ proc shoot as (^unit.Units us) {
     }
 }
 
-# export { RANGE; CLOSE; choose; begin; shoot; };
+# export { apart; steps; reach_of; RANGE; CLOSE; choose; begin; shoot; };
 
 # test "return fire: nobody starts a fight" in "fire" {
     map.Map m;
@@ -246,4 +264,43 @@ proc shoot as (^unit.Units us) {
     choose(ptrof(us), ptrof(gs), 1, AMBUSH);
     assert(us.all[0].fire == unit.Fire.AMBUSH and us.all[1].fire == unit.Fire.AMBUSH);
     assert(us.all[2].fire == unit.Fire.RETURN);
+}
+
+# test "it attacks its target even under return fire, but no other" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 4, 6);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].chase = 1;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1 and us.all[1].answer == 0 and us.all[2].answer == unit.NOBODY);
+    us.all[1].x = 9;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == unit.NOBODY);
+}
+
+# test "shoot on sight: its target comes before a closer enemy, others only when it is away" in "fire" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 4, 6);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].chase = 1;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 1);
+    us.all[1].x = 9;
+    begin(ptrof(us));
+    shoot(ptrof(us));
+    assert(us.all[0].target == 2);
 }

@@ -25,7 +25,9 @@ type Unit as struct {
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
     Side side;
     Fire fire;
+    sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
     # -- for the round being played
+    sint left;        # -- the movement it has left
     sint target;      # -- the enemy it has attacked, or NOBODY
     sint answer;      # -- the enemy it has shot back at, or NOBODY
 };
@@ -41,6 +43,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     if us^.count == MAX_UNITS or not map.inside(m, x, y) then return NOBODY;
     if unit_at(us, x, y) != NOBODY then return NOBODY;
     us^.all[us^.count] = {x, y, MOVE, path.start(x, y)};
+    us^.all[us^.count].chase = NOBODY;
     us^.all[us^.count].target = NOBODY;
     us^.all[us^.count].answer = NOBODY;
     us^.count += 1;
