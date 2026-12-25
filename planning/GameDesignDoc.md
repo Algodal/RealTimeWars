@@ -1,0 +1,190 @@
+# RTW: Game Design Document
+
+The refined version of `GameDesignPrompts.md`. The prompts file is the rough work; an idea moves
+through this document as it is tested. Anything here can be changed or thrown out.
+
+| Status | Meaning |
+|---|---|
+| **Decided** | ruled by the designer |
+| **To test** | wanted, but kept only if it plays well |
+| **Later** | wanted, not designed yet |
+| **Proposed** | a suggestion waiting for a yes or no |
+
+## 1. The game
+
+A cartoony 2D tile strategy game inspired by *Advance Wars 2*, with its own identity: its own names,
+art, units and rules. **(Decided)**
+
+The main difference: sides do not take turns attacking. You give your orders, then everything plays
+out at once. **(Decided)**
+
+## 2. The game loop
+
+1. **Orders.** Time is stopped. Give commands to units or groups.
+2. **Play out.** All units act at the same time, gliding tile by tile.
+3. **Round ends** when every unit has completed its actions. Back to 1.
+
+All **Decided**.
+
+### Choosing a path (Decided)
+
+- As in Advance Wars, an arrow follows the cursor tile by tile, so the player sees and chooses the
+  exact route. It is never just a straight line to the goal.
+- During play, events may stop a unit or divert its path.
+
+### Ending a round (Decided)
+
+- What a unit can do in one round is limited: it moves only so far, and makes a definite number of
+  attacks. This holds for every command, patrol and search and destroy included.
+- A unit that has completed its actions is done. When all units are done, the round is over.
+
+## 3. Commands
+
+### Passive commands
+
+Each unit has one selected. It decides what the unit does whenever no direct command covers the
+situation. **(Decided; the list is To test)**
+
+| Passive | Behaviour | Status |
+|---|---|---|
+| Stay put | does not move | To test |
+| Retaliate | if attacked, fights back; flees if unable to fight or badly damaged | To test |
+| Recover | if attacked, takes cover, hides and waits for instructions | To test |
+| Ambush | stays hidden and holds fire until an enemy is close, then strikes first. Unlike search and destroy, it waits and never goes looking | To test |
+
+### Direct commands (To test)
+
+| Command | Behaviour |
+|---|---|
+| Move | follows the drawn path |
+| Patrol | guards an area |
+| Guard | guards a unit or building |
+| Search and destroy | actively looks for enemies |
+| Target | attacks a chosen enemy or infrastructure |
+| March | moves forward, with a rule for what to do on meeting an enemy or infrastructure |
+
+March rules:
+- **Fight if greater:** fights when equal or stronger, otherwise retreats.
+- **Fight to the end:** never retreats.
+
+### Groups
+
+- A group of units takes orders as if it were one unit; positioning is automatic. **(Decided)**
+- Its units work together, cover each other's weaknesses and attack together. **(To test)**
+- Passive rules cover what happens when a group is separated. **(Later)**
+
+## 4. World and units
+
+| Feature | Status |
+|---|---|
+| Terrain and map features | Later |
+| More units, friend and foe | Later |
+| Fuel for vehicles | Later |
+| Food for infantry and vehicle crews | Later |
+| Vehicle maintenance: a vehicle can break down at random | Later |
+| Building bases, not only capturing them | Later |
+| Base destroyer | Later |
+
+## 5. Tools and modes
+
+| Mode | Debug build | Release build |
+|---|---|---|
+| Debug mode: testing and quick changes | yes | compiled out |
+| Developer map editor | yes | compiled out |
+| Player map editor, unlocked by clearing the game | yes | yes |
+
+**Decided.** Both editors share one core; the developer-only parts are what release leaves out.
+
+## 6. Art and sound
+
+- Placeholder shapes first; the designer sources the final cartoony art. **(Decided)**
+- Downloaded placeholders must have a licence that allows it (CC0 preferred), and their source is recorded.
+- Audio is low priority.
+- 2D now. The rules never depend on drawing, so a later move to 3D would replace only the drawing.
+
+## 7. How it is built
+
+- Written in Hen, on SDL3 and its 2D renderer.
+- **Modules:** game rules (map, unit, path, command, round) never call SDL, so they are tested
+  without a window. Drawing and input are separate modules.
+- **Tests first**, using Hen's `# test` blocks and `henc --test`.
+- One small feature at a time, reviewed before the next. Refactoring is expected.
+- **Git:** `main` always runs. `feature/<name>` for planned work, `test/<name>` for ideas that may be
+  thrown away. An idea is merged only once kept, and this document is updated with the result.
+- Problems with Hen or its tools are written up in the Hen Compiler project.
+
+## 8. Libraries
+
+Each is added only when the feature that needs it begins.
+
+### Use
+
+| Library | For | When |
+|---|---|---|
+| SDL3 | window, input, 2D drawing, files, threads, logging, timing | now; installed |
+| SDL3_image | loading PNG art | with the first art; installed |
+| SDL3_ttf | real fonts (SDL3's debug text is enough until then) | menus; not installed |
+| SDL3_mixer | sound and music | audio; not installed |
+| APM (Algodal Parser Machine) | generating the JSON parser | saving maps |
+| Free Texture Packer | sprite sheets; its command-line version is the npm package `free-tex-packer-cli` | with real art; the desktop app is installed |
+
+APM notes: it ships a `json.apm` sample to start from. It generates C and has no Hen binding, so the
+parser would be built as C and imported through heni. It only reads JSON; the writer would be a small
+Hen module.
+
+### Maybe
+
+| Library | Why wait |
+|---|---|
+| Dear ImGui through a C interface (new suggestion) | quick panels for debug mode. C++, so it needs its C binding. Debug builds only |
+| clay | UI layout for menus and the editor. Its C interface relies on macros, which may not import into Hen. Try it when menus begin |
+| flecs | entity system; more than a few dozen units on a grid need. Reconsider if unit code gets tangled |
+| cJSON | fallback if the APM parser does not work out |
+| tmx | loads maps from the Tiled editor; we are building our own editor and format |
+| zip | packing player maps for sharing |
+| SDL_net, librg | only if multiplayer is ever wanted |
+| SDL_shadercross, slang | only if we write our own shaders |
+
+### Reject
+
+| Library | Reason |
+|---|---|
+| tinydir, cwalk, tinycthread, clog, spdlog, miniaudio, SDL_input | SDL3 or its companion libraries cover it |
+| harfbuzz, fribidi, fontconfig | SDL3_ttf covers the text we need; fonts ship with the game |
+| M\*LIB, libmap, libpool, easy_memory | Hen's templates, fixed arrays and heap module cover it |
+| debug, adjust.h | C macro tools. Hen has asserts and debug info; live tuning belongs in our debug mode |
+| gf | a debugger for Linux; we develop on Windows |
+| argtable3 | the game needs almost no command line |
+| gravity | no scripting language needed; levels are data |
+| FFmpeg | very large; no video planned |
+| box3d | no physics in a tile game |
+| glm | C++ 3D maths; not needed for 2D |
+| render_lib, vk-toolkit, Vulkan2D, SaschaWillems/Vulkan, DiligentEngine, The-Forge, Kha, ogre, ogre-next, bgfx, Vookoo, Vulkan-Engine, Acid | graphics engines, wrappers and samples; the SDL3 renderer does this job |
+| machineid | nothing needs to identify the player's machine |
+| awesome-c-preprocessor, awesome-graphics-libraries, snake-game | reading material, not libraries |
+
+## 9. Roadmap
+
+The game loop comes first, as small as possible.
+
+| # | Goal | State |
+|---|---|---|
+| 1 | Blank map | in review |
+| 2 | One unit, selectable | |
+| 3 | Path arrow | |
+| 4 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
+| 5 | Passive commands, starting with stay put | |
+| 6 | Several units with their own commands, moving at once | |
+| 7 | Group commands | |
+| 8 | Debug mode | |
+| 9 | Terrain, saved maps, developer map editor | |
+| 10 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
+| 11 | Winning and losing, enemy AI | |
+| 12 | Fuel, food, maintenance, bases: one at a time | |
+| 13 | Campaign, then the player map editor | |
+
+Art and sound can arrive at any point.
+
+## 10. Open questions
+
+None blocking. How far each unit moves and how often it attacks are set when those features are built.

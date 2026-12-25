@@ -1,0 +1,30 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/msys64/ucrt64/bin/gcc.exe",
+        "CMAKE_CXX_COMPILER": "C:/msys64/ucrt64/bin/g++.exe",
+        "HEN_C_TOOLCHAIN": "C:/msys64/ucrt64",
+        "HEN_ROOT": "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.2.0-windows-x64-release"
+      }
+    },
+    { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",   "SDL3_LINKAGE": "shared" } },
+    { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "SDL3_LINKAGE": "shared" } },
+    { "name": "static-debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",   "SDL3_LINKAGE": "static" } },
+    { "name": "static-release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "SDL3_LINKAGE": "static" } }
+  ],
+  "buildPresets": [
+    { "name": "debug",          "configurePreset": "debug" },
+    { "name": "release",        "configurePreset": "release" },
+    { "name": "static-debug",   "configurePreset": "static-debug" },
+    { "name": "static-release", "configurePreset": "static-release" }
+  ]
+}
