@@ -150,14 +150,14 @@ First numbers, to tune by playing:
 ### Terrain, cover and hiding
 
 - Terrain works much like in Advance Wars: what a tile costs depends on the kind of unit.
-- Movement in a round is spent on the tiles entered. Infantry has 3, a truck 6. **(To test)**
+- Movement in a round is spent on the tiles entered. Infantry has 3, a truck 6. **(Decided)**
 
   | | Road | Plains | Forest | Marsh | Mountain |
   |---|---|---|---|---|---|
   | Infantry | 1 | 1 | 1 | 2 | 2 |
   | Truck | 1 | 2 | 3 | 3 | cannot enter |
 
-- Slow ground looks slow: a whole move takes 1 second for every unit. **(To test)**
+- Slow ground looks slow: a whole move takes 1 second for every unit. **(Decided)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
 - Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The
@@ -313,7 +313,7 @@ The game loop comes first, as small as possible.
 | 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | done |
-| 10 | Terrain: movement in review, then cover | in review |
+| 10 | Terrain: movement (done), cover (in review) | in review |
 | 11 | Hiding and visibility | |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
