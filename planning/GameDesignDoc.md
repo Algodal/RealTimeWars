@@ -75,12 +75,12 @@ no split into passive and active commands. **(Decided)**
 |---|---|---|---|
 | Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built, without cover |
 | Move | follows the drawn path | on arrival, then Hold | built |
-| Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built, in review |
+| Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost | planned |
 | Patrol | walks a route back and forth | when cancelled | planned |
 | Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
 
-How Target works **(To test)**:
+How Target works **(Decided)**:
 - Select a unit and click an enemy at any distance. The whole group gets the target.
 - It goes by the shortest way to the nearest free tile it can shoot from: 2 tiles away, or 1 when it is
   in ambush. It looks again on every tile, so it follows an enemy that moves.
@@ -304,7 +304,7 @@ The game loop comes first, as small as possible.
 | 6 | Several units with their own commands, moving at once | done |
 | 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
-| 9 | Target: chase and attack one enemy | in review |
+| 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain and cover | next |
 | 11 | Hiding and visibility | |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
