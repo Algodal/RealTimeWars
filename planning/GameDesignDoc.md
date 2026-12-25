@@ -50,8 +50,8 @@ All **Decided**.
 ### Units sharing the map
 
 - Two units never end on the same tile: one cannot be sent to a tile where another stands or is
-  going. **(To test)**
-- Units of the same side pass through each other. **(To test)**
+  going. **(Decided)**
+- Units of the same side pass through each other. **(Decided)**
 
 ## 3. Commands
 
@@ -204,7 +204,7 @@ The game loop comes first, as small as possible.
 | 3 | Camera: window, zoom, moving the map | done |
 | 4 | Path arrow and exact routes | done |
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
-| 6 | Several units with their own commands, moving at once | in review |
+| 6 | Several units with their own commands, moving at once | done |
 | 7 | Passive commands, starting with stay put | |
 | 8 | Group commands | |
 | 9 | Debug mode | |
