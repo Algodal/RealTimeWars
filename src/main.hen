@@ -34,7 +34,8 @@ main {
     r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
     bool dragging = false;
     bool fullscreen = false;
-    [4 bool] held;    # -- left, right, up, down
+    [4 bool] held;          # -- left, right, up, down
+    [2 bool] held_shift;    # -- the left and the right shift key
 
     u064 last = sdl.GetTicks();
     loop {
@@ -50,18 +51,28 @@ main {
                     fullscreen = not fullscreen;
                     sdl.SetWindowFullscreen(win, fullscreen);
                 }
+                if k == sdl.SDLK_LSHIFT then held_shift[0] = down;
+                if k == sdl.SDLK_RSHIFT then held_shift[1] = down;
                 if k == sdl.SDLK_A or k == sdl.SDLK_LEFT  then held[0] = down;
                 if k == sdl.SDLK_D or k == sdl.SDLK_RIGHT then held[1] = down;
                 if k == sdl.SDLK_W or k == sdl.SDLK_UP    then held[2] = down;
                 if k == sdl.SDLK_S or k == sdl.SDLK_DOWN  then held[3] = down;
             }
             # -- no key or button stays held when the window loses the keyboard
-            if e._type == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) { held = {}; dragging = false; }
-            # -- left: select a unit, then give its order. right: cancel
+            if e._type == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) { held = {}; held_shift = {}; dragging = false; }
+            # -- left: select a unit, then give its order. shift + left: pin the
+            # -- route tile by tile. right: undo
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
                 map.Cell c = view.cell_at(v, e.button.x, e.button.y);
-                if e.button.button == sdl.BUTTON_LEFT then order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
-                if e.button.button == sdl.BUTTON_RIGHT then order.cancel(ptrof(orders));
+                bool shift = held_shift[0] or held_shift[1];
+                if e.button.button == sdl.BUTTON_LEFT {
+                    if shift { order.pin(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
+                    else { order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
+                }
+                if e.button.button == sdl.BUTTON_RIGHT {
+                    order.undo(ptrof(orders), ptrof(units), ptrof(field));
+                    order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
+                }
                 if e.button.button == sdl.BUTTON_MIDDLE then dragging = true;
             }
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_UP) {
