@@ -73,7 +73,7 @@ proc shifted as (^Orders o, ^unit.Units us, ^map.Map m, sint u) path.Path {
     for 1..<o^.arrow.count -> sint c {
         r.cells[c] = {o^.arrow.cells[c].x + us^.all[u].x - us^.all[o^.selected].x, o^.arrow.cells[c].y + us^.all[u].y - us^.all[o^.selected].y};
         r.count = c + 1;
-        if path.length(ptrof(r), m) > us^.all[u].move { r.count = c; return r; }
+        if path.length(ptrof(r), m, us^.all[u].kind) > us^.all[u].move { r.count = c; return r; }
     }
     return r;
 }
@@ -108,10 +108,10 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
 # -- start a loose part where the pinned one ends
 proc loosen as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     map.Cell end = path.last(ptrof(o^.pinned));
-    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m);
+    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m, us^.all[o^.selected].kind);
     o^.loose = path.start(end.x, end.y);
     o^.arrow = o^.pinned;
-    path.explore_past(ptrof(o^.reach), m, end.x, end.y, o^.left, ptrof(o^.pinned));
+    path.explore_past(ptrof(o^.reach), m, us^.all[o^.selected].kind, end.x, end.y, o^.left, ptrof(o^.pinned));
     make_plan(o, us, gs, m);
 }
 
@@ -160,7 +160,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
 # -- the cursor is on x, y: draw the arrow to it
 proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     if not o^.active or o^.given then return;
-    path.follow(ptrof(o^.loose), ptrof(o^.reach), m, o^.left, x, y);
+    path.follow(ptrof(o^.loose), ptrof(o^.reach), m, us^.all[o^.selected].kind, o^.left, x, y);
     o^.arrow = o^.pinned;
     path.join(ptrof(o^.arrow), ptrof(o^.loose));
     make_plan(o, us, gs, m);
@@ -197,14 +197,18 @@ proc switch_to as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint
     return true;
 }
 
-# -- pin the route as far as x, y and draw on from there. With no movement left,
-# -- this was the last tile: the order is given
+# -- pin the route as far as x, y and draw on from there. With too little
+# -- movement left for any other, this was the last tile: the order is given
 proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     if not o^.active { click(o, us, gs, m, x, y); return; }
     if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
     hover(o, us, gs, m, x, y);
     if o^.loose.count < 2 then return;    # -- pinned here already
-    if path.length(ptrof(o^.arrow), m) >= us^.all[o^.selected].move {
+    map.Cell end = path.last(ptrof(o^.arrow));
+    path.Kind kind = us^.all[o^.selected].kind;
+    path.Reach next;
+    path.explore_past(ptrof(next), m, kind, end.x, end.y, us^.all[o^.selected].move - path.length(ptrof(o^.arrow), m, kind), ptrof(o^.arrow));
+    if path.nowhere(ptrof(next)) {
         if can_stop(o, us, gs) then give(o, us);
         return;
     }
@@ -957,4 +961,39 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
     for 0..<2 -> sint i { assert(us.all[i].chase == 2 and us.all[i].route.count == 1); }
     assert(o.pinned.count == 1 and o.pins == 1);
+}
+
+# test "the last tile a truck has movement for gives the order" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.ROAD);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    group.Groups gs;
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    assert(not o.given);    # -- 5 left
+    pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(not o.given);    # -- 3 left
+    pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 5);
+    assert(o.given and us.all[0].route.count == 4);    # -- 1 left, and every tile around costs 2
+}
+
+# test "in a group a truck stops at the mountain the infantry climbs" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 7, 5, 1, 2, map.Tile.MOUNTAIN);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 6);
+    unit.become(ptrof(us.all[1]), TRUCK);
+    group.Groups gs;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(o.given and us.all[0].route.count == 3 and us.all[1].route.count == 2);
 }

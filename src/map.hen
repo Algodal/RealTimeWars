@@ -3,7 +3,7 @@
 sint MAX_COLS as 64;
 sint MAX_ROWS as 64;
 
-type Tile as enum { NONE, PLAIN };    # -- NONE: outside the map
+type Tile as enum { NONE, PLAIN, ROAD, FOREST, MOUNTAIN, MARSH };    # -- NONE: outside the map
 
 type Cell as struct { sint x, y; };    # -- a place on the map
 
@@ -26,12 +26,21 @@ proc inside as (^Map m, sint x, sint y) bool {
     return x >= 0 and y >= 0 and x < m^.cols and y < m^.rows;
 }
 
+# -- make a block of w x h tiles this terrain; what falls outside the map is left out
+proc fill as (^Map m, sint left, sint top, sint w, sint h, Tile t) {
+    for top..<top + h -> sint y {
+        for left..<left + w -> sint x {
+            if inside(m, x, y) then m^.tiles[y][x] = t;
+        }
+    }
+}
+
 proc tile_at as (^Map m, sint x, sint y) Tile {
     if not inside(m, x, y) then return NONE;
     return m^.tiles[y][x];
 }
 
-# export { MAX_COLS; MAX_ROWS; Tile; Cell; Map; clear; inside; tile_at; };
+# export { MAX_COLS; MAX_ROWS; Tile; Cell; Map; clear; fill; inside; tile_at; };
 
 # test "a blank map has the size asked for" in "map" {
     Map m;
@@ -79,4 +88,13 @@ proc tile_at as (^Map m, sint x, sint y) Tile {
     Map m;
     clear(ptrof(m), MAX_COLS, MAX_ROWS);
     assert(tile_at(ptrof(m), MAX_COLS - 1, MAX_ROWS - 1) == Tile.PLAIN);
+}
+
+# test "filling a block changes it and nothing else" in "map" {
+    Map m;
+    clear(ptrof(m), 15, 10);
+    fill(ptrof(m), 13, 8, 5, 5, FOREST);
+    assert(tile_at(ptrof(m), 13, 8) == Tile.FOREST and tile_at(ptrof(m), 14, 9) == Tile.FOREST);
+    assert(tile_at(ptrof(m), 12, 8) == Tile.PLAIN and tile_at(ptrof(m), 13, 7) == Tile.PLAIN);
+    assert(tile_at(ptrof(m), 15, 9) == Tile.NONE);
 }

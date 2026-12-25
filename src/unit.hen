@@ -3,7 +3,8 @@
 # import module "./path" as path;
 
 sint MAX_UNITS as 64;
-sint MOVE as 3;       # -- as Advance Wars infantry
+sint MOVE as 3;       # -- infantry, as in Advance Wars
+sint TRUCK_MOVE as 6;
 sint NOBODY as -1;    # -- no unit
 
 r032 ALERT as 3.0;    # -- seconds an alert is shown
@@ -24,6 +25,7 @@ type Unit as struct {
     Says says;        # -- what the alert tells
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
     Side side;
+    path.Kind kind;
     Fire fire;
     sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
     # -- for the round being played
@@ -50,6 +52,12 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     return us^.count - 1;
 }
 
+# -- make it another kind of unit, with the movement of that kind
+proc become as (^Unit u, path.Kind k) {
+    u^.kind = k;
+    u^.move = k == path.Kind.TRUCK ? TRUCK_MOVE : MOVE;
+}
+
 # -- the unit on a tile, or NOBODY
 proc unit_at as (^Units us, sint x, sint y) sint {
     for 0..<us^.count -> sint i {
@@ -65,7 +73,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { ALERT; Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; unit_at; };
+# export { ALERT; Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

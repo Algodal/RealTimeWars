@@ -4,6 +4,9 @@
 sint MAX_STEPS  as 32;
 sint CANNOT     as 9999;    # -- the cost of a tile that cannot be entered
 
+# -- how it travels decides what every tile costs
+type Kind as enum { INFANTRY, TRUCK };
+
 # -- a route: cells[0] is where the unit stands, cells[count - 1] where it ends
 type Path as struct {
     sint count;
@@ -25,15 +28,23 @@ proc start as (sint x, sint y) Path {
 proc last as (^Path p) map.Cell then return p^.cells[p^.count - 1];
 
 # -- what it costs to step onto a tile
-proc cost as (^map.Map m, sint x, sint y) sint {
-    if map.tile_at(m, x, y) == map.Tile.PLAIN then return 1;
-    return CANNOT;
+proc cost as (^map.Map m, Kind k, sint x, sint y) sint {
+    map.Tile t = map.tile_at(m, x, y);
+    if t == map.Tile.NONE then return CANNOT;
+    if k == Kind.TRUCK {
+        if t == map.Tile.ROAD then return 1;
+        if t == map.Tile.PLAIN then return 2;
+        if t == map.Tile.FOREST or t == map.Tile.MARSH then return 3;
+        return CANNOT;
+    }
+    if t == map.Tile.MOUNTAIN or t == map.Tile.MARSH then return 2;
+    return 1;
 }
 
 # -- the cost of the whole route
-proc length as (^Path p, ^map.Map m) sint {
+proc length as (^Path p, ^map.Map m, Kind k) sint {
     sint sum = 0;
-    for 1..<p^.count -> sint i { sum += cost(m, p^.cells[i].x, p^.cells[i].y); }
+    for 1..<p^.count -> sint i { sum += cost(m, k, p^.cells[i].x, p^.cells[i].y); }
     return sum;
 }
 
@@ -59,13 +70,13 @@ proc join as (^Path p, ^Path more) {
 }
 
 # -- find every tile within move of x, y
-proc explore as (^Reach r, ^map.Map m, sint x, sint y, sint move) {
+proc explore as (^Reach r, ^map.Map m, Kind k, sint x, sint y, sint move) {
     Path nothing;
-    explore_past(r, m, x, y, move, ptrof(nothing));
+    explore_past(r, m, k, x, y, move, ptrof(nothing));
 }
 
 # -- the same, never stepping on the tiles of a route already drawn
-proc explore_past as (^Reach r, ^map.Map m, sint x, sint y, sint move, ^Path drawn) {
+proc explore_past as (^Reach r, ^map.Map m, Kind k, sint x, sint y, sint move, ^Path drawn) {
     for 0..<map.MAX_ROWS -> sint i { r^.spent[i] = CANNOT; }
     r^.spent[y][x] = 0;
     # -- spread one step further each time round, until nothing gets cheaper
@@ -76,10 +87,11 @@ proc explore_past as (^Reach r, ^map.Map m, sint x, sint y, sint move, ^Path dra
             for 0..<m^.cols -> sint tx {
                 if has(drawn, tx, ty) then continue;
                 sint best = r^.spent[ty][tx];
-                if tx > 0           and r^.spent[ty][tx - 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx - 1] + cost(m, tx, ty);
-                if tx < m^.cols - 1 and r^.spent[ty][tx + 1] + cost(m, tx, ty) < best then best = r^.spent[ty][tx + 1] + cost(m, tx, ty);
-                if ty > 0           and r^.spent[ty - 1][tx] + cost(m, tx, ty) < best then best = r^.spent[ty - 1][tx] + cost(m, tx, ty);
-                if ty < m^.rows - 1 and r^.spent[ty + 1][tx] + cost(m, tx, ty) < best then best = r^.spent[ty + 1][tx] + cost(m, tx, ty);
+                sint step = cost(m, k, tx, ty);
+                if tx > 0           and r^.spent[ty][tx - 1] + step < best then best = r^.spent[ty][tx - 1] + step;
+                if tx < m^.cols - 1 and r^.spent[ty][tx + 1] + step < best then best = r^.spent[ty][tx + 1] + step;
+                if ty > 0           and r^.spent[ty - 1][tx] + step < best then best = r^.spent[ty - 1][tx] + step;
+                if ty < m^.rows - 1 and r^.spent[ty + 1][tx] + step < best then best = r^.spent[ty + 1][tx] + step;
                 if best < r^.spent[ty][tx] and best <= move { r^.spent[ty][tx] = best; more = true; }
             }
         }
@@ -89,6 +101,16 @@ proc explore_past as (^Reach r, ^map.Map m, sint x, sint y, sint move, ^Path dra
 proc can_reach as (^Reach r, sint x, sint y) bool {
     if x < 0 or y < 0 or x >= map.MAX_COLS or y >= map.MAX_ROWS then return false;
     return r^.spent[y][x] != CANNOT;
+}
+
+# -- there is no tile to go to but the one it is on
+proc nowhere as (^Reach r) bool {
+    for 0..<map.MAX_ROWS -> sint y {
+        for 0..<map.MAX_COLS -> sint x {
+            if r^.spent[y][x] > 0 and r^.spent[y][x] != CANNOT then return false;
+        }
+    }
+    return true;
 }
 
 # -- the cheapest route to a tile the unit can reach: walk back from it, always
@@ -117,7 +139,7 @@ proc shortest as (^Reach r, ^map.Map m, sint x, sint y) Path {
 # -- the arrow follows the cursor to x, y: back along itself, or on from its end,
 # -- one tile at a time even when the cursor skipped some. A route longer than
 # -- move becomes the shortest one. Out of reach, the arrow stays as it is
-proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
+proc follow as (^Path p, ^Reach r, ^map.Map m, Kind k, sint move, sint x, sint y) {
     if not can_reach(r, x, y) then return;
     for 0..<p^.count -> sint i {
         if p^.cells[i].x == x and p^.cells[i].y == y { p^.count = i + 1; return; }
@@ -134,7 +156,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
         }
         if crossed then continue;
 
-        if p^.count > MAX_STEPS or not can_reach(r, next.x, next.y) or length(p, m) + cost(m, next.x, next.y) > move {
+        if p^.count > MAX_STEPS or not can_reach(r, next.x, next.y) or length(p, m, k) + cost(m, k, next.x, next.y) > move {
             p^ = shortest(r, m, x, y);
             return;
         }
@@ -143,13 +165,13 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     }
 }
 
-# export { CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
+# export { Kind; nowhere; CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     sint n = 0;
     for 0..<10 -> sint y {
         for 0..<15 -> sint x { if can_reach(ptrof(r), x, y) then n += 1; }
@@ -165,7 +187,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 0, 0, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 0, 0, 3);
     assert(can_reach(ptrof(r), 3, 0));
     assert(not can_reach(ptrof(r), -1, 0));
     assert(not can_reach(ptrof(r), 0, 64));
@@ -176,19 +198,19 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.clear(ptrof(m), 15, 10);
     m.tiles[5][8] = map.Tile.NONE;    # -- a hole beside the unit
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 4);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 4);
     assert(not can_reach(ptrof(r), 8, 5));
     assert(can_reach(ptrof(r), 9, 5));
     Path p = shortest(ptrof(r), ptrof(m), 9, 5);
     assert(p.count == 5);
-    assert(length(ptrof(p), ptrof(m)) == 4);
+    assert(length(ptrof(p), ptrof(m), INFANTRY) == 4);
 }
 
 # test "the shortest route starts at the unit and has no gaps" in "path" {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = shortest(ptrof(r), ptrof(m), 9, 6);
     assert(p.count == 4);
     assert(p.cells[0].x == 7 and p.cells[0].y == 5);
@@ -204,11 +226,11 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = start(7, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 6);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);    # -- one tile away, by three steps
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 5);    # -- one tile away, by three steps
     assert(p.count == 4);
     assert(p.cells[1].x == 7 and p.cells[1].y == 6);
     assert(p.cells[2].x == 8 and p.cells[2].y == 6);
@@ -219,13 +241,13 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = start(7, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 9, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 5);
     assert(p.count == 2);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 7, 5);
     assert(p.count == 1);
 }
 
@@ -233,12 +255,12 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = start(7, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 6);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 5);    # -- would be 4 steps
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 9, 5);    # -- would be 4 steps
     assert(p.count == 3);
     assert(last(ptrof(p)).x == 9 and last(ptrof(p)).y == 5);
 }
@@ -247,10 +269,10 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = start(7, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 7, 6);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 9, 6);    # -- a fast mouse jumped over 8, 6
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 7, 6);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 9, 6);    # -- a fast mouse jumped over 8, 6
     assert(p.count == 4);
     assert(p.cells[1].x == 7 and p.cells[1].y == 6);
     assert(p.cells[2].x == 8 and p.cells[2].y == 6);
@@ -260,10 +282,10 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     Reach r;
-    explore(ptrof(r), ptrof(m), 7, 5, 3);
+    explore(ptrof(r), ptrof(m), INFANTRY, 7, 5, 3);
     Path p = start(7, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 8, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 3, 14, 9);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 8, 5);
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 3, 14, 9);
     assert(p.count == 2);
 }
 
@@ -274,14 +296,65 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, sint move, sint x, sint y) {
     drawn.cells[1] = {8, 5};
     drawn.count = 2;
     Reach r;
-    explore_past(ptrof(r), ptrof(m), 8, 5, 4, ptrof(drawn));
+    explore_past(ptrof(r), ptrof(m), INFANTRY, 8, 5, 4, ptrof(drawn));
     assert(can_reach(ptrof(r), 8, 5));
     assert(not can_reach(ptrof(r), 7, 5));
     Path p = start(8, 5);
-    follow(ptrof(p), ptrof(r), ptrof(m), 4, 6, 5);    # -- straight there is through 7, 5
+    follow(ptrof(p), ptrof(r), ptrof(m), INFANTRY, 4, 6, 5);    # -- straight there is through 7, 5
     assert(p.count == 5);
     assert(not has(ptrof(p), 7, 5));
     join(ptrof(drawn), ptrof(p));
     assert(drawn.count == 6);
     assert(last(ptrof(drawn)).x == 6 and last(ptrof(drawn)).y == 5);
+}
+
+# test "what every terrain costs" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    for 0..<5 -> sint i { m.tiles[0][i] = PLAIN; }
+    m.tiles[0][1] = ROAD;
+    m.tiles[0][2] = FOREST;
+    m.tiles[0][3] = MOUNTAIN;
+    m.tiles[0][4] = MARSH;
+    [5 sint] foot = {1, 1, 1, 2, 2};
+    [5 sint] wheels = {2, 1, 3, CANNOT, 3};
+    for 0..<5 -> sint i {
+        assert(cost(ptrof(m), INFANTRY, i, 0) == foot[i]);
+        assert(cost(ptrof(m), TRUCK, i, 0) == wheels[i]);
+    }
+    assert(cost(ptrof(m), INFANTRY, -1, 0) == CANNOT and cost(ptrof(m), TRUCK, -1, 0) == CANNOT);
+}
+
+# test "a truck goes twice as far on a road, and never into a mountain" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 0, 5, 20, 1, map.Tile.ROAD);
+    map.fill(ptrof(m), 4, 5, 1, 1, map.Tile.MOUNTAIN);
+    Reach r;
+    explore(ptrof(r), ptrof(m), TRUCK, 5, 5, 6);
+    assert(r.spent[5][11] == 6);
+    assert(not can_reach(ptrof(r), 12, 5));
+    assert(r.spent[2][5] == 6);
+    assert(not can_reach(ptrof(r), 5, 1) and not can_reach(ptrof(r), 4, 5));
+}
+
+# test "the cheapest route may be the longer one" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 5, 4, 4, 1, map.Tile.ROAD);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    Reach r;
+    explore(ptrof(r), ptrof(m), TRUCK, 5, 5, 6);
+    Path p = shortest(ptrof(r), ptrof(m), 8, 5);
+    assert(p.count == 6 and length(ptrof(p), ptrof(m), TRUCK) == 6);    # -- by the road: straight through the forest costs 7
+}
+
+# test "with too little movement for any tile around there is nowhere to go" in "terrain" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    Reach r;
+    explore(ptrof(r), ptrof(m), TRUCK, 5, 5, 1);
+    assert(nowhere(ptrof(r)));
+    explore(ptrof(r), ptrof(m), INFANTRY, 5, 5, 1);
+    assert(not nowhere(ptrof(r)));
 }
