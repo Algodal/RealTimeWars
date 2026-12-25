@@ -2,6 +2,7 @@
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
 # import module "./map" as map;
 # import module "./view" as view;
+# import module "./unit" as unit;
 # import module "./draw" as draw;
 
 sint SCREEN_W as 1280;
@@ -11,6 +12,7 @@ sint COLS     as 15;
 sint ROWS     as 10;
 
 map.Map field;
+unit.Units units;
 
 main {
     if not sdl.Init(sdl.INIT_VIDEO) then return;
@@ -23,6 +25,9 @@ main {
     map.clear(ptrof(field), COLS, ROWS);
     view.View v = view.centre(COLS, ROWS, TILE, SCREEN_W, SCREEN_H);
 
+    unit.add(ptrof(units), ptrof(field), 4, 5);
+    sint selected = unit.NOBODY;
+
     loop {
         sdl.Event e;
         loop sdl.PollEvent(ptrof(e)) {
@@ -30,11 +35,16 @@ main {
             if e._type == cast<u032>(sdl.EventType.EVENT_KEY_DOWN) {
                 if e.key.key == sdl.SDLK_ESCAPE then return;
             }
+            # -- click a unit to select it, anywhere else to select nobody
+            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
+                view.Cell c = view.cell_at(v, e.button.x, e.button.y);
+                if e.button.button == sdl.BUTTON_LEFT then selected = unit.unit_at(ptrof(units), c.x, c.y);
+            }
         }
         r032 mx;
         r032 my;
         sdl.GetMouseState(ptrof(mx), ptrof(my));
-        draw.frame(ren, ptrof(field), v, view.cell_at(v, mx, my));
+        draw.frame(ren, ptrof(field), ptrof(units), v, view.cell_at(v, mx, my), selected);
         sdl.Delay(1);
     }
 }
