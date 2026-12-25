@@ -4,6 +4,7 @@
 # import module "./view" as view;
 # import module "./unit" as unit;
 # import module "./order" as order;
+# import module "./round" as round;
 # import module "./draw" as draw;
 
 # -- the game is drawn at this size, then scaled to any window in the same shape
@@ -16,6 +17,7 @@ r032 PAN      as 1400.0;    # -- how fast keys move the map, pixels a second
 map.Map field;
 unit.Units units;
 order.Orders orders;
+round.Round game;
 
 main {
     if not sdl.Init(sdl.INIT_VIDEO) then return;
@@ -47,6 +49,10 @@ main {
                 bool down = e._type == cast<u032>(sdl.EventType.EVENT_KEY_DOWN);
                 var k = e.key.key;
                 if k == sdl.SDLK_ESCAPE and down then return;
+                if k == sdl.SDLK_SPACE and down and not e.key.repeat and not game.running {
+                    order.let_go(ptrof(orders));
+                    round.begin(ptrof(game));
+                }
                 if k == sdl.SDLK_F11 and down and not e.key.repeat {
                     fullscreen = not fullscreen;
                     sdl.SetWindowFullscreen(win, fullscreen);
@@ -61,15 +67,15 @@ main {
             # -- no key or button stays held when the window loses the keyboard
             if e._type == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) { held = {}; held_shift = {}; dragging = false; }
             # -- left: select a unit, then give its order. shift + left: pin the
-            # -- route tile by tile. right: undo
+            # -- route tile by tile. right: undo. No orders while a round plays
             if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
                 map.Cell c = view.cell_at(v, e.button.x, e.button.y);
                 bool shift = held_shift[0] or held_shift[1];
-                if e.button.button == sdl.BUTTON_LEFT {
+                if e.button.button == sdl.BUTTON_LEFT and not game.running {
                     if shift { order.pin(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
                     else { order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
                 }
-                if e.button.button == sdl.BUTTON_RIGHT {
+                if e.button.button == sdl.BUTTON_RIGHT and not game.running {
                     order.undo(ptrof(orders), ptrof(units), ptrof(field));
                     order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
                 }
@@ -97,6 +103,7 @@ main {
         r032 dt = @(.reduce) r032(now - last) / 1000.0;
         last = now;
         if dt > 0.05 then dt = 0.05;
+        round.advance(ptrof(game), ptrof(units), dt);
         if held[0] then v.x += PAN * dt;
         if held[1] then v.x -= PAN * dt;
         if held[2] then v.y += PAN * dt;
@@ -109,7 +116,7 @@ main {
         r032 my;
         sdl.GetMouseState(ptrof(wx), ptrof(wy));
         sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(mx), ptrof(my));
-        draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), v, view.cell_at(v, mx, my));
+        draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(game), v, view.cell_at(v, mx, my));
         sdl.Delay(1);
     }
 }
