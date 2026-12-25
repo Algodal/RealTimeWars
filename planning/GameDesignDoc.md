@@ -82,7 +82,7 @@ no split into passive and active commands. **(Decided)**
 
 ### When do I shoot?
 
-Stays until changed. A group has one answer, and a unit that joins takes it over. **(To test)**
+Stays until changed. A group has one answer, and a unit that joins takes it over. **(Decided)**
 
 | Command | What it does |
 |---|---|
@@ -91,7 +91,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 | Ambush | holds fire until an enemy is within 1 tile, then strikes first |
 
 - Guard, Target and Hunt may always attack the enemies they are after.
-- One attack a round, plus one shot back. Units shoot while they move. **(To test)**
+- One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
 
 ### When do I give up?
 
@@ -286,7 +286,7 @@ The game loop comes first, as small as possible.
 | 4 | Path arrow and exact routes | done |
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
-| 7 | One against one: Hold and Move, combined with the three shooting commands | in review |
+| 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | next |
 | 10 | Terrain and cover | |
