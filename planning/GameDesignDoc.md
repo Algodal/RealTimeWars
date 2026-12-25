@@ -88,16 +88,20 @@ March rules:
 
 - A group of units takes orders as if it were one unit; positioning is automatic. **(Decided)**
 - A right click on a unit, with nothing selected, opens its menu: move, create group, add to group,
-  remove from group, make leader. What does not apply is grey. Each has a key too. **(To test)**
+  remove from group, make leader. What does not apply is grey. Each has a key too. **(Decided)**
 - A group has 1 to 6 members. The first one leads, and any member can be made leader. When the leader
-  leaves, the next member leads. **(To test)**
-- To join, a unit must be within 2 tiles, as walked, of any member. **(To test)**
-- Every group has its own shade. **(To test)**
-- Selecting a member selects the whole group. The unit clicked is the active one; it can be changed.
-  Orders are given to the active unit and the others follow relative to it. **(Selecting: To test.
-  Following: next)**
+  leaves, the next member leads. **(Decided)**
+- To join, a unit must be within 2 tiles, as walked, of any member. **(Decided)**
+- Every group has its own shade. Selecting a member selects the whole group; the unit clicked is the
+  active one, and Tab or ctrl and click changes it. **(Decided; the keys: To test)**
+- Orders are given to the active unit. The others take the same route, each from its own place, so
+  the formation is kept. The group goes as far as its slowest unit. **(To test)**
+- A member that cannot follow (the map's edge, a unit outside the group in its place, or a member that
+  is itself left behind) shows a red "!" while the order is planned. When the round begins it stays
+  where it is and leaves the group, with an alert over it for 3 seconds. **(To test)**
+- Adding or removing a member takes back the group's order. **(To test)**
+- Rules for a group that is separated, such as one split in two by losing a member. **(Next)**
 - Its units work together, cover each other's weaknesses and attack together. **(To test)**
-- Passive rules cover what happens when a group is separated. **(Later)**
 
 ## 4. World and units
 
@@ -219,7 +223,7 @@ The game loop comes first, as small as possible.
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
 | 7 | Passive commands, starting with stay put | |
-| 8 | Groups: creating them (in review), then moving as one | |
+| 8 | Groups: creating them (done), moving as one (in review), separation rules (next) | |
 | 9 | Debug mode | |
 | 10 | Terrain, saved maps, developer map editor | |
 | 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
