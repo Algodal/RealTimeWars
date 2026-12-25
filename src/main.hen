@@ -6,6 +6,7 @@
 # import module "./order" as order;
 # import module "./round" as round;
 # import module "./draw" as draw;
+# import module "./report" as report;
 
 # -- the game is drawn at this size, then scaled to any window in the same shape
 sint SCREEN_W as 1920;
@@ -18,88 +19,151 @@ map.Map field;
 unit.Units units;
 order.Orders orders;
 round.Round game;
+view.View camera;
 
-main {
-    if not sdl.Init(sdl.INIT_VIDEO) then return;
-    var win = sdl.CreateWindow(@(.direct) ptrof("RTW" 0), 1280, 720, cast(asm.or(sdl.WINDOW_RESIZABLE, sdl.WINDOW_MAXIMIZED)));
-    if win == 0 then return;
-    var ren = sdl.CreateRenderer(win, 0);
-    if ren == 0 then return;
-    sdl.SetWindowMinimumSize(win, 640, 360);
-    sdl.SetRenderVSync(ren, 1);
-    sdl.SetRenderLogicalPresentation(ren, SCREEN_W, SCREEN_H, sdl.RendererLogicalPresentation.LOGICAL_PRESENTATION_LETTERBOX);
+# -- what the player is holding down
+type Held as struct {
+    bool left, right, up, down;
+    bool shift_l, shift_r;
+    bool drag;
+};
+Held held;
+bool fullscreen;
+bool quit;
 
+proc place as (sint x, sint y) {
+    if unit.add(ptrof(units), ptrof(field), x, y) == unit.NOBODY then
+        sdl.LogWarn(0, @(.direct) ptrof("No unit placed at %d,%d: taken, outside the map, or too many units" 0), x, y);
+}
+
+proc start as () {
     map.clear(ptrof(field), COLS, ROWS);
-    unit.add(ptrof(units), ptrof(field), 13, 9);
-    unit.add(ptrof(units), ptrof(field), 14, 9);
-    unit.add(ptrof(units), ptrof(field), 14, 11);
-    unit.add(ptrof(units), ptrof(field), 17, 8);
+    place(13, 9);
+    place(14, 9);
+    place(14, 11);
+    place(17, 8);
+    camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
+}
 
-    view.View v = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
-    r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
-    bool dragging = false;
-    bool fullscreen = false;
-    [4 bool] held;          # -- left, right, up, down
-    [2 bool] held_shift;    # -- the left and the right shift key
+# -- ---- input -----------------------------------------------------------------
+proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
+    var k = e^.key.key;
+    if k == sdl.SDLK_A or k == sdl.SDLK_LEFT  then held.left = down;
+    if k == sdl.SDLK_D or k == sdl.SDLK_RIGHT then held.right = down;
+    if k == sdl.SDLK_W or k == sdl.SDLK_UP    then held.up = down;
+    if k == sdl.SDLK_S or k == sdl.SDLK_DOWN  then held.down = down;
+    if k == sdl.SDLK_LSHIFT then held.shift_l = down;
+    if k == sdl.SDLK_RSHIFT then held.shift_r = down;
+    if not down or e^.key.repeat then return;
 
+    if k == sdl.SDLK_ESCAPE then quit = true;
+    if k == sdl.SDLK_SPACE and not game.running {
+        order.let_go(ptrof(orders));
+        round.begin(ptrof(game));
+    }
+    if k == sdl.SDLK_F11 {
+        if sdl.SetWindowFullscreen(win, not fullscreen) { fullscreen = not fullscreen; }
+        else { report.warn(@(.direct) ptrof("Could not change fullscreen" 0)); }
+    }
+}
+
+# -- left: select a unit, then give its order. shift + left: pin the route tile
+# -- by tile. right: undo. middle: drag the map. No orders while a round plays
+proc on_press as (^sdl.Event e) {
+    if e^.button.button == sdl.BUTTON_MIDDLE then held.drag = true;
+    if game.running then return;
+    map.Cell c = view.cell_at(camera, e^.button.x, e^.button.y);
+    if e^.button.button == sdl.BUTTON_LEFT {
+        if held.shift_l or held.shift_r { order.pin(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
+        else { order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
+    }
+    if e^.button.button == sdl.BUTTON_RIGHT {
+        order.undo(ptrof(orders), ptrof(units), ptrof(field));
+        order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
+    }
+}
+
+proc on_motion as (^sdl.Event e) {
+    if held.drag {
+        camera.x += e^.motion.xrel;
+        camera.y += e^.motion.yrel;
+        return;
+    }
+    map.Cell c = view.cell_at(camera, e^.motion.x, e^.motion.y);
+    order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
+}
+
+proc on_event as (^sdl.Window win, ^sdl.Event e) {
+    var t = e^._type;
+    if t == cast<u032>(sdl.EventType.EVENT_QUIT)              then quit = true;
+    if t == cast<u032>(sdl.EventType.EVENT_KEY_DOWN)          then on_key(win, e, true);
+    if t == cast<u032>(sdl.EventType.EVENT_KEY_UP)            then on_key(win, e, false);
+    if t == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) then on_press(e);
+    if t == cast<u032>(sdl.EventType.EVENT_MOUSE_MOTION)      then on_motion(e);
+    if t == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) then held = {};
+    if t == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_UP) {
+        if e^.button.button == sdl.BUTTON_MIDDLE then held.drag = false;
+    }
+    if t == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
+        r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
+        camera = view.zoom(camera, e^.wheel.y, e^.wheel.mouse_x, e^.wheel.mouse_y, smallest);
+    }
+    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
+}
+
+proc move_camera as (r032 dt) {
+    if held.left  then camera.x += PAN * dt;
+    if held.right then camera.x -= PAN * dt;
+    if held.up    then camera.y += PAN * dt;
+    if held.down  then camera.y -= PAN * dt;
+    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
+}
+
+# -- the tile under the cursor
+proc cursor as (^sdl.Renderer ren) map.Cell {
+    r032 wx;
+    r032 wy;
+    r032 x;
+    r032 y;
+    sdl.GetMouseState(ptrof(wx), ptrof(wy));
+    sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(x), ptrof(y));
+    return view.cell_at(camera, x, y);
+}
+
+# -- ---- the main loop ---------------------------------------------------------
+# -- the exit code is 0, or 1 when the game could not start
+proc main as () s032 {
+    defer sdl.Quit();
+    if not sdl.Init(sdl.INIT_VIDEO) {
+        report.fatal(@(.direct) ptrof("RTW could not start SDL" 0));
+        return 1;
+    }
+    var win = sdl.CreateWindow(@(.direct) ptrof("RTW" 0), 1280, 720, cast(asm.or(sdl.WINDOW_RESIZABLE, sdl.WINDOW_MAXIMIZED)));
+    if win == 0 {
+        report.fatal(@(.direct) ptrof("RTW could not open its window" 0));
+        return 1;
+    }
+    var ren = sdl.CreateRenderer(win, 0);
+    if ren == 0 {
+        report.fatal(@(.direct) ptrof("RTW could not start drawing" 0));
+        return 1;
+    }
+    # -- without this the picture would have the wrong shape and clicks would miss
+    if not sdl.SetRenderLogicalPresentation(ren, SCREEN_W, SCREEN_H, sdl.RendererLogicalPresentation.LOGICAL_PRESENTATION_LETTERBOX) {
+        report.fatal(@(.direct) ptrof("RTW could not set its screen size" 0));
+        return 1;
+    }
+    if not sdl.SetWindowMinimumSize(win, 640, 360) then report.warn(@(.direct) ptrof("No smallest window size" 0));
+    if not sdl.SetRenderVSync(ren, 1) then report.warn(@(.direct) ptrof("No vsync" 0));
+
+    start();
+    bool shown = true;    # -- the last frame reached the screen
     u064 last = sdl.GetTicks();
-    loop {
+    loop not quit {
         sdl.Event e;
         loop sdl.PollEvent(ptrof(e)) {
             sdl.ConvertEventToRenderCoordinates(ren, ptrof(e));    # -- window pixels to ours
-            if e._type == cast<u032>(sdl.EventType.EVENT_QUIT) then return;
-            if e._type == cast<u032>(sdl.EventType.EVENT_KEY_DOWN) or e._type == cast<u032>(sdl.EventType.EVENT_KEY_UP) {
-                bool down = e._type == cast<u032>(sdl.EventType.EVENT_KEY_DOWN);
-                var k = e.key.key;
-                if k == sdl.SDLK_ESCAPE and down then return;
-                if k == sdl.SDLK_SPACE and down and not e.key.repeat and not game.running {
-                    order.let_go(ptrof(orders));
-                    round.begin(ptrof(game));
-                }
-                if k == sdl.SDLK_F11 and down and not e.key.repeat {
-                    fullscreen = not fullscreen;
-                    sdl.SetWindowFullscreen(win, fullscreen);
-                }
-                if k == sdl.SDLK_LSHIFT then held_shift[0] = down;
-                if k == sdl.SDLK_RSHIFT then held_shift[1] = down;
-                if k == sdl.SDLK_A or k == sdl.SDLK_LEFT  then held[0] = down;
-                if k == sdl.SDLK_D or k == sdl.SDLK_RIGHT then held[1] = down;
-                if k == sdl.SDLK_W or k == sdl.SDLK_UP    then held[2] = down;
-                if k == sdl.SDLK_S or k == sdl.SDLK_DOWN  then held[3] = down;
-            }
-            # -- no key or button stays held when the window loses the keyboard
-            if e._type == cast<u032>(sdl.EventType.EVENT_WINDOW_FOCUS_LOST) { held = {}; held_shift = {}; dragging = false; }
-            # -- left: select a unit, then give its order. shift + left: pin the
-            # -- route tile by tile. right: undo. No orders while a round plays
-            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) {
-                map.Cell c = view.cell_at(v, e.button.x, e.button.y);
-                bool shift = held_shift[0] or held_shift[1];
-                if e.button.button == sdl.BUTTON_LEFT and not game.running {
-                    if shift { order.pin(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
-                    else { order.click(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y); }
-                }
-                if e.button.button == sdl.BUTTON_RIGHT and not game.running {
-                    order.undo(ptrof(orders), ptrof(units), ptrof(field));
-                    order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
-                }
-                if e.button.button == sdl.BUTTON_MIDDLE then dragging = true;
-            }
-            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_UP) {
-                if e.button.button == sdl.BUTTON_MIDDLE then dragging = false;
-            }
-            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_MOTION) {
-                if dragging {
-                    v.x += e.motion.xrel;
-                    v.y += e.motion.yrel;
-                } else {
-                    map.Cell c = view.cell_at(v, e.motion.x, e.motion.y);
-                    order.hover(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
-                }
-            }
-            if e._type == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
-                v = view.zoom(v, e.wheel.y, e.wheel.mouse_x, e.wheel.mouse_y, smallest);
-            }
-            v = view.keep_in(v, COLS, ROWS, SCREEN_W, SCREEN_H);
+            on_event(win, ptrof(e));
         }
 
         u064 now = sdl.GetTicks();
@@ -107,19 +171,13 @@ main {
         last = now;
         if dt > 0.05 then dt = 0.05;
         round.advance(ptrof(game), ptrof(units), dt);
-        if held[0] then v.x += PAN * dt;
-        if held[1] then v.x -= PAN * dt;
-        if held[2] then v.y += PAN * dt;
-        if held[3] then v.y -= PAN * dt;
-        v = view.keep_in(v, COLS, ROWS, SCREEN_W, SCREEN_H);
+        move_camera(dt);
 
-        r032 wx;
-        r032 wy;
-        r032 mx;
-        r032 my;
-        sdl.GetMouseState(ptrof(wx), ptrof(wy));
-        sdl.RenderCoordinatesFromWindow(ren, wx, wy, ptrof(mx), ptrof(my));
-        draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(game), v, view.cell_at(v, mx, my));
+        # -- log a failing screen once, not on every frame
+        bool ok = draw.frame(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(game), camera, cursor(ren));
+        if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
+        shown = ok;
         sdl.Delay(1);
     }
+    return 0;
 }

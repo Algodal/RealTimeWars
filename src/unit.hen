@@ -15,7 +15,7 @@ type Unit as struct {
 
 type Units as struct {
     sint count;
-    [64 Unit] all;    # -- a unit is known by its index here
+    [MAX_UNITS Unit] all;    # -- a unit is known by its index here
 };
 
 # -- put a new unit on a tile. NOBODY if the tile is taken or outside the map,
