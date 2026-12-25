@@ -75,6 +75,13 @@ March rules:
 
 ## 4. World and units
 
+### Map size
+
+The screen shows 15 x 10 tiles, the same as Advance Wars 2: the GBA screen is 240 x 160 pixels and
+its tiles are 16 x 16. Ours are drawn at 64 x 64, four times larger. **(Decided)**
+
+Advance Wars 2 maps can be larger than the screen, and the view scrolls. Ours will too. **(Later)**
+
 | Feature | Status |
 |---|---|
 | Terrain and map features | Later |
@@ -169,8 +176,8 @@ The game loop comes first, as small as possible.
 
 | # | Goal | State |
 |---|---|---|
-| 1 | Blank map | in review |
-| 2 | One unit, selectable | |
+| 1 | Blank map | done |
+| 2 | One unit, selectable | next |
 | 3 | Path arrow | |
 | 4 | Play the round: the unit follows its path, then the round ends. **The loop works here** | |
 | 5 | Passive commands, starting with stay put | |

@@ -41,6 +41,12 @@ hen_game(rtw
     MODULE_PATH src
     OPTIONS     ${RTW_HEN_OPTIONS})
 
+# --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
+enable_testing()
+foreach(m map view)
+    add_test(NAME ${m} COMMAND "${HENC}" --test "${CMAKE_SOURCE_DIR}/src/${m}.hen")
+endforeach()
+
 add_custom_target(run
     COMMAND rtw.exe
     DEPENDS rtw
