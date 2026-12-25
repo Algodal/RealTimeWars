@@ -6,6 +6,7 @@
 # import module "./order" as order;
 # import module "./round" as round;
 # import module "./group" as group;
+# import module "./fire" as fire;
 # import module "./menu" as menu;
 # import module "./draw" as draw;
 # import module "./report" as report;
@@ -38,25 +39,20 @@ r032 mouse_y;
 bool fullscreen;
 bool quit;
 
-proc place as (sint x, sint y, sint move) {
+proc place as (sint x, sint y, unit.Side side) {
     sint u = unit.add(ptrof(units), ptrof(field), x, y);
     if u == unit.NOBODY {
         sdl.LogWarn(0, @(.direct) ptrof("No unit placed at %d,%d: taken, outside the map, or too many units" 0), x, y);
         return;
     }
-    units.all[u].move = move;
+    units.all[u].side = side;
 }
 
 proc start as () {
     map.clear(ptrof(field), COLS, ROWS);
-    # -- different movement for now, to try groups with quick and slow units
-    place(13, 9, 5);
-    place(14, 9, 3);
-    place(14, 11, 3);
-    place(17, 8, 3);
-    place(12, 10, 2);
-    place(13, 11, 3);
-    place(15, 10, 1);
+    # -- one against one
+    place(12, 10, BLUE);
+    place(17, 10, RED);
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
@@ -77,21 +73,40 @@ proc do_item as (menu.Item it, sint u) {
         group.leave(ptrof(groups), u);
         group.separate(ptrof(groups), ptrof(units), g);    # -- it may have been the link
     }
+    if it.act == menu.Action.FIRE   then fire.choose(ptrof(units), ptrof(groups), u, it.fire);
+    if it.act == menu.Action.HOLD {
+        order.clear(ptrof(units), ptrof(groups), u);
+        order.let_go(ptrof(orders));
+    }
     if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
     if it.act == menu.Action.MOVE and not orders.active then
         order.click(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), units.all[u].x, units.all[u].y);
-    if it.act != menu.Action.MOVE and orders.active then
+    if it.act != menu.Action.MOVE and it.act != menu.Action.FIRE and orders.active then
         order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), orders.selected);
 }
 
 # -- a shortcut works on the menu's unit, else the selected one, else the one
-# -- under the cursor
+# -- under the cursor. NOBODY when that one is not ours
+proc subject as () sint {
+    if popup.open then return popup.unit;
+    if orders.active then return orders.selected;
+    map.Cell c = view.cell_at(camera, mouse_x, mouse_y);
+    return ours(unit.unit_at(ptrof(units), c.x, c.y));
+}
+
+proc ours as (sint u) sint {
+    if u != unit.NOBODY and units.all[u].side != orders.side then return unit.NOBODY;
+    return u;
+}
+
+proc choose as (unit.Fire f) {
+    sint u = subject();
+    if u != unit.NOBODY then fire.choose(ptrof(units), ptrof(groups), u, f);
+    popup.open = false;
+}
+
 proc shortcut as (menu.Action act) {
-    sint u = popup.unit;
-    if not popup.open {
-        map.Cell c = view.cell_at(camera, mouse_x, mouse_y);
-        u = orders.active ? orders.selected : unit.unit_at(ptrof(units), c.x, c.y);
-    }
+    sint u = subject();
     if u == unit.NOBODY then return;
     menu.Menu now;
     menu.fill(ptrof(now), ptrof(groups), ptrof(units), u);
@@ -123,13 +138,23 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_J then shortcut(JOIN);
         if k == sdl.SDLK_R then shortcut(LEAVE);
         if k == sdl.SDLK_L then shortcut(LEAD);
+        if k == sdl.SDLK_H then shortcut(HOLD);
+        if k == sdl.SDLK_1 then choose(RETURN);
+        if k == sdl.SDLK_2 then choose(ON_SIGHT);
+        if k == sdl.SDLK_3 then choose(AMBUSH);
+        # -- for testing, while no enemy thinks for itself: command the other side
+        if k == sdl.SDLK_F2 {
+            popup.open = false;
+            order.let_go(ptrof(orders));
+            if orders.side == unit.Side.BLUE { orders.side = RED; } else { orders.side = BLUE; }
+        }
         if k == sdl.SDLK_TAB and orders.active then
             order.switch_to(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), group.next_member(ptrof(groups), orders.selected));
     }
     if k == sdl.SDLK_SPACE and not game.running {
         popup.open = false;
         order.let_go(ptrof(orders));
-        round.begin(ptrof(game));
+        round.begin(ptrof(game), ptrof(units));
     }
     if k == sdl.SDLK_F11 {
         if sdl.SetWindowFullscreen(win, not fullscreen) { fullscreen = not fullscreen; }
@@ -166,7 +191,7 @@ proc on_press as (^sdl.Event e) {
     }
     if e^.button.button == sdl.BUTTON_RIGHT and not orders.active {
         popup.open = false;
-        if u != unit.NOBODY then menu.show(ptrof(popup), ptrof(groups), ptrof(units), u, e^.button.x, e^.button.y, SCREEN_W, SCREEN_H);
+        if ours(u) != unit.NOBODY then menu.show(ptrof(popup), ptrof(groups), ptrof(units), u, e^.button.x, e^.button.y, SCREEN_W, SCREEN_H);
         return;
     }
     if e^.button.button == sdl.BUTTON_RIGHT {
@@ -268,7 +293,7 @@ proc main as () s032 {
         find_cursor(ren);
         draw.begin(ren);
         draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, view.cell_at(camera, mouse_x, mouse_y));
-        draw.panels(ren, ptrof(game), ptrof(popup), mouse_x, mouse_y);
+        draw.panels(ren, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
         bool ok = sdl.RenderPresent(ren);
         if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
         shown = ok;

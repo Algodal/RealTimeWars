@@ -57,32 +57,92 @@ All **Decided**.
 
 ## 3. Commands
 
-### Passive commands
+A command answers one of three questions: where do I go, when do I shoot, when do I give up. A unit
+always has one answer to each, and they combine freely: 6 x 3 x 2 = 36 ways from 11 commands. There is
+no split into passive and active commands. **(Decided)**
 
-Each unit has one selected. It decides what the unit does whenever no direct command covers the
-situation. **(Decided; the list is To test)**
+### Universal rules (Decided)
 
-| Passive | Behaviour | Status |
-|---|---|---|
-| Stay put | does not move | To test |
-| Retaliate | if attacked, fights back; flees if unable to fight or badly damaged | To test |
-| Recover | if attacked, takes cover, hides and waits for instructions | To test |
-| Ambush | stays hidden and holds fire until an enemy is close, then strikes first. Unlike search and destroy, it waits and never goes looking | To test |
+1. **Defend yourself:** a unit that is attacked shoots back if it can, whatever its commands.
+2. **Use cover:** a unit under fire steps to better cover, up to 1 tile. One following a drawn path
+   stays on it.
+3. **Self-preservation:** a unit that is losing breaks off and escapes. Only "fight to the end" turns
+   this off.
 
-### Direct commands (To test)
+### Where do I go?
 
-| Command | Behaviour |
+| Command | What it does | Ends | Status |
+|---|---|---|---|
+| Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built, without cover |
+| Move | follows the drawn path | on arrival, then Hold | built |
+| Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | next |
+| Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost | planned |
+| Patrol | walks a route back and forth | when cancelled | planned |
+| Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
+
+### When do I shoot?
+
+Stays until changed. A group has one answer, and a unit that joins takes it over. **(Decided)**
+
+| Command | What it does |
 |---|---|
-| Move | follows the drawn path |
-| Patrol | guards an area |
-| Guard | guards a unit or building |
-| Search and destroy | actively looks for enemies |
-| Target | attacks a chosen enemy or infrastructure |
-| March | moves forward, with a rule for what to do on meeting an enemy or infrastructure |
+| Return fire (default) | only when attacked |
+| Shoot on sight | at any enemy in range |
+| Ambush | holds fire until an enemy is within 1 tile, then strikes first |
 
-March rules:
-- **Fight if greater:** fights when equal or stronger, otherwise retreats.
-- **Fight to the end:** never retreats.
+- Guard, Target and Hunt may always attack the enemies they are after.
+- One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
+
+### When do I give up?
+
+Stays until changed. Arrives with battles, because losing needs health. **(Planned)**
+
+| | Fall back (default) | Fight to the end |
+|---|---|---|
+| Losing | retreats up to 3 tiles, to cover the enemy cannot see or reach if possible, shooting back | tactical withdrawal: up to 2 tiles, to better cover it can still shoot from |
+| Afterwards | stays hidden, alerts the player and waits | keeps fighting, never leaves the area |
+| No cover near | gets as far away as it can | stands and fights |
+
+### Whom do I shoot? (Decided, automatic)
+
+In this order: the enemy it was told to target; one it can destroy with this shot; the one it can
+destroy in the fewest shots; the closest. Under return fire, only enemies that attacked it or its
+group. Until there is health, a unit shoots at the closest.
+
+Groups concentrate their fire: every member in range shoots at the same enemy. Once enough shots are
+aimed to destroy it, the others take the next one. A member that cannot reach it shoots at its own best
+choice. **(Planned, with battles)**
+
+### Battles (Planned)
+
+- No luck and no accuracy: every shot hits. **(Decided)**
+- Shots are exchanged: the attackers shoot, the target shoots back at one of them, and then all damage
+  lands together. A unit gets its shot in before it is destroyed; the rest of its actions are lost.
+  Two units can destroy each other.
+- An ambush is the exception: its first strike lands before the enemy can shoot back.
+- A damaged unit still shoots at full strength.
+- The expected damage can be shown before an order is given.
+
+First numbers, to tune by playing:
+
+| What | Value |
+|---|---|
+| Movement in a round, escaping included | 3 tiles |
+| Sight | 5 tiles |
+| Machine gun range | 2 tiles |
+| Ambush strikes at | 1 tile |
+| Health | 100 |
+| Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
+| Cover | 10% less damage a point: plains 0, forest 2, mountain 4 |
+| Losing | health 30 or less, or enemies in sight at least twice as strong as it and its friends near |
+| Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
+| Patrol route | up to 12 tiles |
+| Hunt area | 5 tiles around the chosen point |
+
+### Testing without enemy AI
+
+There are two sides, blue and red. F2 switches the side being commanded. This is an aid for the debug
+mode, not for the released game.
 
 ### Groups
 
@@ -226,14 +286,17 @@ The game loop comes first, as small as possible.
 | 4 | Path arrow and exact routes | done |
 | 5 | Play the round: the unit follows its path, then the round ends. **The loop works here** | done |
 | 6 | Several units with their own commands, moving at once | done |
-| 7 | Passive commands, starting with stay put | |
+| 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
-| 9 | Debug mode | |
-| 10 | Terrain, saved maps, developer map editor | |
-| 11 | Enemies and combat; retaliate, recover and the fighting commands; interrupted paths | |
-| 12 | Winning and losing, enemy AI | |
-| 13 | Fuel, food, maintenance, bases: one at a time | |
-| 14 | Campaign, then the player map editor | |
+| 9 | Target: chase and attack one enemy | next |
+| 10 | Terrain and cover | |
+| 11 | Hiding and visibility | |
+| 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 13 | Guard, then Patrol, then Hunt | |
+| 14 | Debug mode, saved maps, developer map editor | |
+| 15 | Winning and losing, enemy AI | |
+| 16 | Fuel, food, maintenance, bases: one at a time | |
+| 17 | Campaign, then the player map editor | |
 
 Art and sound can arrive at any point.
 

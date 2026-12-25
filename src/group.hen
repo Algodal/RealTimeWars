@@ -13,8 +13,6 @@ type Group as struct {
     [MAX_MEMBERS sint] members;    # -- units, in the order they joined; the leader is first
 };
 
-r032 ALERT as 3.0;    # -- seconds an alert is shown
-
 type Groups as struct {
     [MAX_GROUPS Group] all;    # -- a group is known by its index here
     # -- units cut off from their group: they join it again when they are near
@@ -112,6 +110,7 @@ proc cut_off as (^[MAX_MEMBERS map.Cell] tiles, sint count, ^[MAX_MEMBERS bool] 
 proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if group_of(gs, u) != NONE then return false;
     if gs^.all[g].count == 0 or gs^.all[g].count == MAX_MEMBERS then return false;
+    if us^.all[gs^.all[g].members[0]].side != us^.all[u].side then return false;
     for 0..<gs^.all[g].count -> sint i {
         sint m = gs^.all[g].members[i];
         if near({us^.all[m].x, us^.all[m].y}, {us^.all[u].x, us^.all[u].y}) then return true;
@@ -121,6 +120,7 @@ proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
 
 proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if not can_join(gs, us, g, u) then return false;
+    us^.all[u].fire = us^.all[gs^.all[g].members[0]].fire;    # -- a group shoots by one command
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
     forget(gs, u);
@@ -159,8 +159,8 @@ proc separate as (^Groups gs, ^unit.Units us, sint g) {
         leave(gs, who[i]);
         gs^.lost[who[i]] = true;
         gs^.from[who[i]] = g;
-        us^.all[who[i]].alert = ALERT;
-        us^.all[who[i]].back = false;
+        us^.all[who[i]].alert = unit.ALERT;
+        us^.all[who[i]].says = unit.Says.LEFT;
     }
 }
 
@@ -176,8 +176,8 @@ proc settle as (^Groups gs, ^unit.Units us) {
         for 0..<us^.count -> sint u {
             sint g = lost_from(gs, u);
             if g == NONE or not join(gs, us, g, u) then continue;
-            us^.all[u].alert = ALERT;
-            us^.all[u].back = true;
+            us^.all[u].alert = unit.ALERT;
+            us^.all[u].says = unit.Says.BACK;
             more = true;
         }
     }
@@ -394,7 +394,7 @@ proc lead as (^Groups gs, sint u) bool {
     us.all[1].x = 4; us.all[1].y = 1;
     settle(ptrof(gs), ptrof(us));
     assert(group_of(ptrof(gs), 1) == NONE and lost_from(ptrof(gs), 1) == 0);
-    assert(us.all[1].alert > 0.0 and not us.all[1].back);
+    assert(us.all[1].alert > 0.0 and us.all[1].says == unit.Says.LEFT);
     assert(us.all[0].alert == 0.0);
 }
 
@@ -433,7 +433,7 @@ proc lead as (^Groups gs, sint u) bool {
     us.all[1].x = 2; us.all[1].y = 2;
     settle(ptrof(gs), ptrof(us));
     assert(together(ptrof(gs), 0, 1) and lost_from(ptrof(gs), 1) == NONE);
-    assert(us.all[1].back and us.all[1].alert > 0.0);
+    assert(us.all[1].says == unit.Says.BACK and us.all[1].alert > 0.0);
 }
 
 # test "one that comes back brings the next" in "separation" {
@@ -548,4 +548,18 @@ proc lead as (^Groups gs, sint u) bool {
     leave(ptrof(gs), 6);
     settle(ptrof(gs), ptrof(us));
     assert(group_of(ptrof(gs), 5) == 0);
+}
+
+# test "an enemy cannot join; a unit that joins shoots by the command of the group" in "group" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    for 1..<4 -> sint x { unit.add(ptrof(us), ptrof(m), x, 1); }
+    us.all[0].fire = unit.Fire.AMBUSH;
+    us.all[1].side = unit.Side.RED;
+    Groups gs;
+    create(ptrof(gs), 0);
+    assert(not join(ptrof(gs), ptrof(us), 0, 1));
+    assert(join(ptrof(gs), ptrof(us), 0, 2));
+    assert(us.all[2].fire == unit.Fire.AMBUSH);
 }

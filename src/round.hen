@@ -3,6 +3,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./fire" as fire;
 
 r032 SPEED as 3.0;    # -- tiles a second
 
@@ -13,7 +14,10 @@ type Round as struct {
 
 type Spot as struct { r032 x, y; };    # -- a place in tiles, between two of them too
 
-proc begin as (^Round r) { r^.running = true; }
+proc begin as (^Round r, ^unit.Units us) {
+    r^.running = true;
+    fire.begin(us);
+}
 
 # -- where a unit is right now
 proc spot as (^unit.Units us, sint i) Spot {
@@ -48,6 +52,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     for 0..<us^.count -> sint i {
         if not act(ptrof(us^.all[i]), dt) then done = false;
     }
+    fire.shoot(us);
     if done { r^.running = false; r^.played += 1; }
 }
 
@@ -73,7 +78,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     unit.Units us;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     assert(r.running);
     advance(ptrof(r), ptrof(us), 0.01);
     assert(not r.running and r.played == 1);
@@ -89,7 +94,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     us.all[0].route.cells[0] = {7, 5};
     us.all[0].route.cells[1] = {8, 5};
     us.all[0].route.cells[2] = {8, 6};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), 0.5 / SPEED);
     Spot s = spot(ptrof(us), 0);
     assert(s.x > 7.49 and s.x < 7.51 and s.y == 5.0);
@@ -112,7 +117,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     us.all[0].route.cells[1] = {7, 6};
     us.all[0].route.cells[2] = {8, 6};
     us.all[0].route.cells[3] = {8, 5};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     for 0..<200 { advance(ptrof(r), ptrof(us), 0.01); }
     assert(not r.running and r.played == 1);
     assert(us.all[0].x == 8 and us.all[0].y == 5);
@@ -131,7 +136,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     us.all[0].route.cells[0] = {7, 5};
     us.all[0].route.cells[1] = {8, 5};
     us.all[0].route.cells[2] = {9, 5};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), 60.0);
     assert(us.all[0].x == 9 and us.all[0].y == 5);
     assert(not r.running);
@@ -151,7 +156,7 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     us.all[1].route.cells[0] = {1, 1};
     us.all[1].route.cells[1] = {1, 2};
     us.all[1].route.cells[2] = {1, 3};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), 0.5 / SPEED);
     assert(spot(ptrof(us), 0).x > 7.4 and spot(ptrof(us), 1).y > 1.4);
     advance(ptrof(r), ptrof(us), 1.0 / SPEED);
@@ -169,13 +174,50 @@ proc advance as (^Round r, ^unit.Units us, r032 dt) {
     us.all[0].route.count = 2;
     us.all[0].route.cells[0] = {7, 5};
     us.all[0].route.cells[1] = {8, 5};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), 5.0);
     us.all[0].route.count = 2;
     us.all[0].route.cells[0] = {8, 5};
     us.all[0].route.cells[1] = {8, 4};
-    begin(ptrof(r));
+    begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), 5.0);
     assert(us.all[0].x == 8 and us.all[0].y == 4);
     assert(r.played == 2);
+}
+
+# test "a unit shoots along its way, and keeps going" in "round" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[0].route.count = 3;
+    us.all[0].route.cells[1] = {4, 5};
+    us.all[0].route.cells[2] = {4, 4};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    advance(ptrof(r), ptrof(us), 0.5 / SPEED);
+    assert(us.all[0].target == unit.NOBODY);
+    advance(ptrof(r), ptrof(us), 1.0 / SPEED);
+    assert(us.all[0].target == 1 and us.all[1].answer == 0 and r.running);
+    advance(ptrof(r), ptrof(us), 1.0 / SPEED);
+    assert(us.all[0].y == 4 and not r.running);
+}
+
+# test "an enemy reached on the last tile of the round is shot at" in "round" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[1] = {4, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    advance(ptrof(r), ptrof(us), 1.1 / SPEED);
+    assert(not r.running and us.all[1].target == 0 and us.all[0].answer == 1);
 }
