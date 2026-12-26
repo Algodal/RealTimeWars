@@ -121,6 +121,7 @@ proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders
             shape(ren, us^.all[i].kind, x, y, v.tile * (red ? 0.24 : 0.34), c);
         }
         draw_fire(ren, x, y + v.tile * 0.37, v.tile / 80.0, us^.all[i].fire);
+        if us^.all[i].losing == unit.Losing.FIGHT then word(ren, x, y - v.tile * 0.46, v.tile / 80.0, 5, @(.direct) ptrof("fight" 0));
         if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
         sint old = group.lost_from(gs, i);
         if old != group.NONE {
@@ -288,12 +289,18 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
         if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
         if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
-        # -- a gold dot marks the shooting command it has now
+        # -- a gold dot marks the commands it has now
         if act == menu.Action.FIRE {
             unit.Fire f = n^.items[i].fire;
             if us^.all[n^.unit].fire == f then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
             if f == unit.Fire.RETURN   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Return fire" 0));    text(ren, key, y, 2.0, @(.direct) ptrof("1" 0)); }
             if f == unit.Fire.ON_SIGHT { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Shoot on sight" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("2" 0)); }
+        }
+        if act == menu.Action.LOSING {
+            unit.Losing l = n^.items[i].losing;
+            if us^.all[n^.unit].losing == l then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
+            if l == unit.Losing.FALL_BACK { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Fall back" 0));        text(ren, key, y, 2.0, @(.direct) ptrof("3" 0)); }
+            if l == unit.Losing.FIGHT     { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Fight to the end" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("4" 0)); }
         }
         if act == menu.Action.FORGET {
             text(ren, x, y, 2.0, @(.direct) ptrof("Remove joining" 0));
@@ -348,6 +355,7 @@ proc draw_alerts as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Order
             if says == unit.Says.BACK then sdl.SetRenderDrawColor(ren, 30, 130, 60, 255);
             r032 width = 92.0;
             if says == unit.Says.STRIKES or says == unit.Says.ANSWERS then width = 108.0;
+            if says == unit.Says.RETREATS then width = 124.0;
             if says == unit.Says.DESTROYED then width = 156.0;
             sign(ren, x, y, width);
             if says == unit.Says.LEFT    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Left" 0));
@@ -355,6 +363,7 @@ proc draw_alerts as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Order
             if says == unit.Says.FIRES   then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Fires" 0));
             if says == unit.Says.ANSWERS then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Return" 0));
             if says == unit.Says.DESTROYED then word(ren, x, y - 12.0, 2.0, 9, @(.direct) ptrof("Destroyed" 0));
+            if says == unit.Says.RETREATS then word(ren, x, y - 12.0, 2.0, 7, @(.direct) ptrof("Retreat" 0));
             if says == unit.Says.LOST    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Lost" 0));
             if says == unit.Says.STRIKES then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Ambush" 0));
         }

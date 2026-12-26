@@ -11,8 +11,11 @@ type Side as enum { BLUE, RED };
 # -- when it shoots: when shot at or an enemy is next to it; at any enemy in range
 type Fire as enum { RETURN, ON_SIGHT };
 
+# -- what it does when it is losing: retreat, or stay and fight from better cover
+type Losing as enum { FALL_BACK, FIGHT };
+
 # -- what the alert over its head tells: about its group, then about its shooting
-type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES, LOST, DESTROYED };    # -- LOST: its target
+type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES, LOST, DESTROYED, RETREATS };    # -- LOST: its target
 
 type Unit as struct {
     sint x, y;        # -- the tile it is on
@@ -31,12 +34,17 @@ type Unit as struct {
     path.Kind kind;
     map.Cell post;    # -- where its last order took it: on Hold it stays near
     Fire fire;
+    Losing losing;
     sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
     map.Cell seen;    # -- where that enemy was seen last
     sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
     sint left;        # -- the movement it has left
     bool attacked;    # -- just now
+    bool hit;         # -- just now, by an attack or a shot back
+    bool breaks;      # -- it breaks off the fight as soon as it is on a tile
+    bool broke;       # -- it has done so. Once a round
+    bool later;       # -- too little movement left to get away: it goes on in the next round
     bool covering;    # -- it is stepping to cover, not following an order
     sint target;      # -- the enemy it has attacked, or NOBODY
     sint answer;      # -- the enemy it has shot back at, or NOBODY
@@ -97,7 +105,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { steps; apart; Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

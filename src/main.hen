@@ -8,6 +8,7 @@
 # import module "./round" as round;
 # import module "./group" as group;
 # import module "./fire" as fire;
+# import module "./retreat" as retreat;
 # import module "./menu" as menu;
 # import module "./draw" as draw;
 # import module "./report" as report;
@@ -88,6 +89,7 @@ proc do_item as (menu.Item it, sint u) {
         group.separate(ptrof(groups), ptrof(units), g);    # -- it may have been the link
     }
     if it.act == menu.Action.FIRE   then fire.choose(ptrof(units), ptrof(groups), u, it.fire);
+    if it.act == menu.Action.LOSING then retreat.choose(ptrof(units), ptrof(groups), u, it.losing);
     if it.act == menu.Action.HOLD {
         order.clear(ptrof(units), ptrof(groups), u);
         order.let_go(ptrof(orders));
@@ -95,7 +97,7 @@ proc do_item as (menu.Item it, sint u) {
     if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
     if it.act == menu.Action.MOVE and not orders.active then
         order.click(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), units.all[u].x, units.all[u].y);
-    if it.act != menu.Action.MOVE and it.act != menu.Action.FIRE and orders.active then
+    if it.act != menu.Action.MOVE and it.act != menu.Action.FIRE and it.act != menu.Action.LOSING and orders.active then
         order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), orders.selected);
 }
 
@@ -116,6 +118,12 @@ proc ours as (sint u) sint {
 proc choose as (unit.Fire f) {
     sint u = subject();
     if u != unit.NOBODY then fire.choose(ptrof(units), ptrof(groups), u, f);
+    popup.open = false;
+}
+
+proc choose_losing as (unit.Losing l) {
+    sint u = subject();
+    if u != unit.NOBODY then retreat.choose(ptrof(units), ptrof(groups), u, l);
     popup.open = false;
 }
 
@@ -155,6 +163,8 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_H then shortcut(HOLD);
         if k == sdl.SDLK_1 then choose(RETURN);
         if k == sdl.SDLK_2 then choose(ON_SIGHT);
+        if k == sdl.SDLK_3 then choose_losing(FALL_BACK);
+        if k == sdl.SDLK_4 then choose_losing(FIGHT);
         # -- for testing, while no enemy thinks for itself: command the other side
         if k == sdl.SDLK_F2 {
             popup.open = false;

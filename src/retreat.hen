@@ -1,0 +1,307 @@
+# -- Giving up: a unit that is losing breaks off the fight. No SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+# import module "./chase" as chase;
+# import module "./cover" as cover;
+
+# -- a group is one unit: all its members have the same command
+proc choose as (^unit.Units us, ^group.Groups gs, sint u, unit.Losing l) {
+    for 0..<us^.count -> sint i {
+        if i == u or group.together(gs, i, u) then us^.all[i].losing = l;
+    }
+}
+
+# -- how far x, y is from the closest enemy the unit sees; path.CANNOT when there is none
+proc danger as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) sint {
+    sint closest = path.CANNOT;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        sint d = unit.steps(x, y, foe^.x, foe^.y);
+        if d < closest then closest = d;
+    }
+    return closest;
+}
+
+# -- the same in a straight line, squared. Of tiles equally far to walk this finds the
+# -- one straight away from the enemy, not to the side
+proc gap as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) sint {
+    sint closest = path.CANNOT;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        sint d = (x - foe^.x) * (x - foe^.x) + (y - foe^.y) * (y - foe^.y);
+        if d < closest then closest = d;
+    }
+    return closest;
+}
+
+# -- an enemy it sees could shoot at it before the next round is over
+proc threatened as (^unit.Units us, ^map.Map m, sint u) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if unit.apart(us, u, i) <= foe^.move + rules.RANGE then return true;
+    }
+    return false;
+}
+
+# -- a round begins: those that could not get away in the last one go now, unless the
+# -- player gave them an order
+proc begin as (^unit.Units us) {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        u^.breaks = u^.later and u^.losing == unit.Losing.FALL_BACK and u^.route.count < 2 and u^.chase == unit.NOBODY;
+        u^.broke = u^.breaks;
+        u^.later = false;
+        u^.hit = false;
+    }
+}
+
+# -- those hit just now that are losing break off. Falling back ends every order; one
+# -- that fights to the end keeps its order, and goes for cover only on Hold. True
+# -- when one does
+proc start as (^unit.Units us, ^map.Map m) bool {
+    bool any = false;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if not u^.hit then continue;
+        u^.hit = false;
+        if u^.health <= 0 or u^.health > rules.LOSING or u^.broke or not threatened(us, m, i) then continue;
+        if u^.losing == unit.Losing.FIGHT and (u^.route.count > 1 or u^.chase != unit.NOBODY) then continue;
+        u^.chase = unit.NOBODY;
+        u^.breaks = true;
+        u^.broke = true;
+        any = true;
+    }
+    return any;
+}
+
+# -- how good a tile is to fall back to. Out of the enemy's range comes first. There
+# -- cover and a hiding place are worth stopping one tile earlier for, not two: right
+# -- next to the fight they are no escape. In range only getting away counts
+proc refuge as (^map.Map m, sint x, sint y, sint far) sint {
+    sint points = cover.points(m, x, y);
+    if far <= rules.RANGE then return far * 100 + points;
+    return 100000 + far * 2 + points + rules.ground[sint(map.tile_at(m, x, y))].hides;
+}
+
+# -- the way out, from the tile it is on and with the movement it has left. Never
+# -- nearer to the enemy, and not past one
+proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Path stay = path.start(me^.x, me^.y);
+    if not threatened(us, m, u) then return stay;
+    bool fights = me^.losing == unit.Losing.FIGHT;
+    sint most = fights ? rules.WITHDRAW : rules.FALL_BACK;
+
+    path.Path foes;    # -- the tiles in the way
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == me^.side or us^.all[i].health <= 0 or not sight.sees(us, m, me^.side, i) then continue;
+        if unit.apart(us, u, i) > most or foes.count > path.MAX_STEPS then continue;
+        foes.cells[foes.count] = {us^.all[i].x, us^.all[i].y};
+        foes.count += 1;
+    }
+    path.Reach r;
+    path.explore_past(ptrof(r), m, me^.kind, me^.x, me^.y, me^.left, ptrof(foes));
+
+    sint now = danger(us, m, u, me^.x, me^.y);
+    map.Cell best = {me^.x, me^.y};
+    sint most_worth = -1;    # -- on another unit's tile, any other is better
+    if not chase.used(us, me^.x, me^.y, u) then most_worth = fights ? cover.points(m, me^.x, me^.y) : refuge(m, me^.x, me^.y, now);
+    sint most_wide = fights ? 0 : gap(us, m, u, me^.x, me^.y);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if unit.steps(x, y, me^.x, me^.y) > most or not path.can_reach(ptrof(r), x, y) or chase.used(us, x, y, u) then continue;
+            sint far = danger(us, m, u, x, y);
+            if far < now then continue;
+            sint worth = refuge(m, x, y, far);
+            if fights {
+                # -- it goes on shooting, and stays in its area and with its group
+                if far > rules.RANGE or unit.steps(x, y, me^.post.x, me^.post.y) > most or cover.breaks(us, gs, u, x, y) then continue;
+                worth = cover.points(m, x, y);
+            }
+            if worth < most_worth then continue;
+            sint wide = fights ? 0 : gap(us, m, u, x, y);
+            if worth == most_worth {
+                if wide < most_wide or (wide == most_wide and r.spent[y][x] >= r.spent[best.y][best.x]) then continue;
+            }
+            most_worth = worth;
+            most_wide = wide;
+            best = {x, y};
+        }
+    }
+    if not fights and me^.left < me^.move and danger(us, m, u, best.x, best.y) <= rules.RANGE then me^.later = true;
+    return path.shortest(ptrof(r), m, best.x, best.y);
+}
+
+# export { choose; begin; start; way; };
+
+# test "in the open it gets as far away as it can" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 8 and end.y == 5 and not us.all[0].later);
+}
+
+# test "it prefers a hiding place out of range, then cover" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 7, 5, 1, 1, map.Tile.MOUNTAIN);
+    map.fill(ptrof(m), 4, 4, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 7, 6, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 7 and end.y == 6);
+    map.fill(ptrof(m), 7, 6, 1, 1, map.Tile.PLAIN);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    end = path.last(ptrof(p));
+    assert(end.x == 7 and end.y == 5);
+}
+
+# test "it does not go past an enemy" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 10, 1);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 0, 0);
+    unit.add(ptrof(us), ptrof(m), 1, 0);
+    us.all[1].side = unit.Side.RED;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1 and not us.all[0].later);
+    us.all[0].left = 1;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1 and us.all[0].later);    # -- it tries again with all its movement
+}
+
+# test "it does not stop on the tile of another unit" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 4, 2);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 0, 0);
+    unit.add(ptrof(us), ptrof(m), 3, 0);
+    unit.add(ptrof(us), ptrof(m), 0, 1);
+    us.all[2].side = unit.Side.RED;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 2 and end.y == 0);
+}
+
+# test "fighting to the end it goes to cover it can still shoot from" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.MOUNTAIN);
+    map.fill(ptrof(m), 4, 4, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].losing = unit.Losing.FIGHT;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 4 and end.y == 4);
+    us.all[0].post = {6, 5};    # -- too far from its position now
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1);
+}
+
+# test "only a unit that is hit and losing breaks off, and once" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].health = 20;
+    assert(not start(ptrof(us), ptrof(m)));
+    us.all[0].hit = true;
+    us.all[0].health = rules.LOSING + 1;
+    assert(not start(ptrof(us), ptrof(m)));
+    us.all[0].hit = true;
+    us.all[0].health = rules.LOSING;
+    us.all[0].chase = 1;
+    assert(start(ptrof(us), ptrof(m)) and us.all[0].breaks and us.all[0].chase == unit.NOBODY);
+    us.all[0].hit = true;
+    assert(not start(ptrof(us), ptrof(m)));
+}
+
+# test "with no enemy left near it stays" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].health = 20;
+    us.all[0].hit = true;
+    us.all[1].health = 0;
+    assert(not start(ptrof(us), ptrof(m)));
+    us.all[1].health = 100;
+    us.all[1].x = 15;
+    us.all[0].hit = true;
+    assert(not start(ptrof(us), ptrof(m)));
+}
+
+# test "fighting to the end it keeps its order" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].health = 20;
+    us.all[0].hit = true;
+    us.all[0].losing = unit.Losing.FIGHT;
+    us.all[0].chase = 1;
+    assert(not start(ptrof(us), ptrof(m)) and us.all[0].chase == 1);
+    us.all[0].chase = unit.NOBODY;
+    us.all[0].hit = true;
+    assert(start(ptrof(us), ptrof(m)));
+}
+
+# test "a group has one answer, and who joins takes it over" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    choose(ptrof(us), ptrof(gs), 1, FIGHT);
+    assert(us.all[0].losing == unit.Losing.FIGHT and us.all[1].losing == unit.Losing.FIGHT and us.all[2].losing == unit.Losing.FALL_BACK);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    assert(us.all[2].losing == unit.Losing.FIGHT);
+}
+
+# test "a hiding place right next to the fight is no escape" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 5, 5, 1, 2, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 8 and end.y == 5);
+}
