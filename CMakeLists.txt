@@ -43,7 +43,7 @@ hen_game(rtw
 
 # --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
 enable_testing()
-foreach(m rules map view path unit order round group fire chase cover menu)
+foreach(m rules map view path unit sight order round group fire chase cover menu)
     add_test(NAME ${m} COMMAND "${HENC}" --test "${CMAKE_SOURCE_DIR}/src/${m}.hen")
 endforeach()
 

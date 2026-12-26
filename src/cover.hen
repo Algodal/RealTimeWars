@@ -3,7 +3,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
-# import module "./fire" as fire;
+# import module "./sight" as sight;
 # import module "./group" as group;
 # import module "./chase" as chase;
 
@@ -31,8 +31,18 @@ proc breaks as (^unit.Units us, ^group.Groups gs, sint u, sint x, sint y) bool {
     return false;
 }
 
-# -- the best tile next to a unit, or its own when none is better. It stays near its
-# -- post, and pays for the step like for any other
+# -- x, y is nearer than it is now to an enemy it sees
+proc nearer as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if unit.apart(us, u, i) <= rules.RANGE + 1 and unit.steps(x, y, foe^.x, foe^.y) < unit.apart(us, u, i) then return true;
+    }
+    return false;
+}
+
+# -- the best tile next to a unit, or its own when none is better. It never steps
+# -- towards an enemy, stays near its post, and pays for the step like for any other
 proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
     ^unit.Unit me = ptrof(us^.all[u]);
     map.Cell found = {me^.x, me^.y};
@@ -40,8 +50,8 @@ proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
         sint x = me^.x + (k == 0 ? 1 : 0) - (k == 1 ? 1 : 0);
         sint y = me^.y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
         if path.cost(m, me^.kind, x, y) > me^.left or points(m, x, y) <= points(m, found.x, found.y) then continue;
-        if fire.steps(x, y, me^.post.x, me^.post.y) > rules.COVER_STEP then continue;
-        if chase.used(us, x, y, u) or breaks(us, gs, u, x, y) then continue;
+        if unit.steps(x, y, me^.post.x, me^.post.y) > rules.COVER_STEP then continue;
+        if nearer(us, m, u, x, y) or chase.used(us, x, y, u) or breaks(us, gs, u, x, y) then continue;
         found = {x, y};
     }
     return found;
@@ -179,4 +189,26 @@ proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     assert(take(ptrof(us), ptrof(gs), ptrof(m)));
     map.Cell end = path.last(ptrof(us.all[0].route));
     assert(end.x == 6 and end.y == 5);
+}
+
+# test "only steps away from the enemy count, but one far off does not matter" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.MOUNTAIN);
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 5, 0);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].attacked = true;
+    assert(take(ptrof(us), ptrof(gs), ptrof(m)));
+    map.Cell end = path.last(ptrof(us.all[0].route));
+    assert(end.x == 5 and end.y == 4);    # -- towards the far one, away from the near one
+    us.all[0].route = path.start(5, 5);
+    us.all[2].y = 3;
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)));
 }

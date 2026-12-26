@@ -3,6 +3,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./sight" as sight;
 
 sint MAX_GROUPS  as unit.MAX_UNITS;    # -- every unit could have its own
 sint NONE        as -1;                # -- no group
@@ -74,11 +75,14 @@ proc create as (^Groups gs, sint u) bool {
 
 # -- whether a tile is no place for this unit to end: a unit outside its group
 # -- stands there or is going there
-proc taken as (^Groups gs, ^unit.Units us, sint x, sint y, sint u) bool {
+proc taken as (^Groups gs, ^unit.Units us, ^map.Map m, sint x, sint y, sint u) bool {
     for 0..<us^.count -> sint i {
-        map.Cell end = path.last(ptrof(us^.all[i].route));
-        bool here = (us^.all[i].x == x and us^.all[i].y == y) or (end.x == x and end.y == y);
-        if here and i != u and not together(gs, i, u) then return true;
+        if i == u or together(gs, i, u) then continue;
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.x == x and it^.y == y and sight.sees(us, m, us^.all[u].side, i) then return true;
+        # -- where an enemy is going nobody knows
+        map.Cell end = path.last(ptrof(it^.route));
+        if it^.side == us^.all[u].side and end.x == x and end.y == y then return true;
     }
     return false;
 }
@@ -121,6 +125,7 @@ proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if not can_join(gs, us, g, u) then return false;
     us^.all[u].fire = us^.all[gs^.all[g].members[0]].fire;    # -- a group shoots by one command
     us^.all[u].chase = us^.all[gs^.all[g].members[0]].chase;  # -- and has one target
+    us^.all[u].seen = us^.all[gs^.all[g].members[0]].seen;
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
     forget(gs, u);
@@ -358,13 +363,13 @@ proc lead as (^Groups gs, sint u) bool {
     us.all[0].route.cells[2] = {5, 4};
     us.all[0].route.count = 3;
     Groups gs;
-    assert(taken(ptrof(gs), ptrof(us), 3, 4, 1));
-    assert(taken(ptrof(gs), ptrof(us), 5, 4, 1));
-    assert(not taken(ptrof(gs), ptrof(us), 4, 4, 1));    # -- only passing through
-    assert(not taken(ptrof(gs), ptrof(us), 5, 4, 0));    # -- its own
+    assert(taken(ptrof(gs), ptrof(us), ptrof(m), 3, 4, 1));
+    assert(taken(ptrof(gs), ptrof(us), ptrof(m), 5, 4, 1));
+    assert(not taken(ptrof(gs), ptrof(us), ptrof(m), 4, 4, 1));    # -- only passing through
+    assert(not taken(ptrof(gs), ptrof(us), ptrof(m), 5, 4, 0));    # -- its own
     create(ptrof(gs), 0);
     join(ptrof(gs), ptrof(us), 0, 1);
-    assert(not taken(ptrof(gs), ptrof(us), 3, 4, 1));
+    assert(not taken(ptrof(gs), ptrof(us), ptrof(m), 3, 4, 1));
 }
 
 # test "members near each other stay" in "separation" {
@@ -555,11 +560,11 @@ proc lead as (^Groups gs, sint u) bool {
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
     for 1..<4 -> sint x { unit.add(ptrof(us), ptrof(m), x, 1); }
-    us.all[0].fire = unit.Fire.AMBUSH;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].side = unit.Side.RED;
     Groups gs;
     create(ptrof(gs), 0);
     assert(not join(ptrof(gs), ptrof(us), 0, 1));
     assert(join(ptrof(gs), ptrof(us), 0, 2));
-    assert(us.all[2].fire == unit.Fire.AMBUSH);
+    assert(us.all[2].fire == unit.Fire.ON_SIGHT);
 }

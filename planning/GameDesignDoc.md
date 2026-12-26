@@ -58,7 +58,7 @@ All **Decided**.
 ## 3. Commands
 
 A command answers one of three questions: where do I go, when do I shoot, when do I give up. A unit
-always has one answer to each, and they combine freely: 6 x 3 x 2 = 36 ways from 11 commands. There is
+always has one answer to each, and they combine freely: 6 x 2 x 2 = 24 ways from 10 commands. There is
 no split into passive and active commands. **(Decided)**
 
 ### Universal rules (Decided)
@@ -82,8 +82,8 @@ no split into passive and active commands. **(Decided)**
 
 How Target works **(Decided)**:
 - Select a unit and click an enemy at any distance. The whole group gets the target.
-- It goes by the shortest way to the nearest free tile it can shoot from: 2 tiles away, or 1 when it is
-  in ambush. It looks again on every tile, so it follows an enemy that moves.
+- It goes by the shortest way to the nearest free tile it can shoot from, 2 tiles away. It looks again on
+  every tile, so it follows an enemy that moves.
 - It moves no more than its movement in a round and carries on in the next one.
 - It attacks its target whatever its shooting command. Other enemies only under that command.
 - Right click or Hold takes the target back. A new order replaces it.
@@ -94,10 +94,13 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 
 | Command | What it does |
 |---|---|
-| Return fire (default) | only when attacked |
+| Return fire (default) | when attacked, or at an enemy next to it |
 | Shoot on sight | at any enemy in range |
-| Ambush | holds fire until an enemy is within 1 tile, then strikes first |
 
+- **Ambush is automatic, not a command:** a hidden unit under return fire that did not move this round
+  strikes first when an enemy comes next to it. So hiding is a choice: wait for the first strike, or
+  shoot on sight from 2 tiles and be seen. **(Decided)**
+- Under return fire a unit does not chase; when they are apart again it stops. **(Decided)**
 - Guard, Target and Hunt may always attack the enemies they are after.
 - Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
@@ -128,7 +131,7 @@ choice. **(Planned, with battles)**
 - Shots are exchanged: the attackers shoot, the target shoots back at one of them, and then all damage
   lands together. A unit gets its shot in before it is destroyed; the rest of its actions are lost.
   Two units can destroy each other.
-- An ambush is the exception: its first strike lands before the enemy can shoot back.
+- An ambush is the exception: the first strike lands before the enemy can shoot back.
 - A damaged unit still shoots at full strength.
 - The expected damage can be shown before an order is given.
 
@@ -139,7 +142,7 @@ First numbers, to tune by playing:
 | Movement in a round, escaping included | 3 tiles |
 | Sight | 5 tiles |
 | Machine gun range | 2 tiles |
-| Ambush strikes at | 1 tile |
+| Next to, for return fire and ambush | 1 tile |
 | Health | 100 |
 | Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
@@ -161,12 +164,21 @@ First numbers, to tune by playing:
 - Slow ground looks slow: a whole move takes 1 second for every unit. **(Decided)**
 - Every number of the game is in one file, `src/rules.hen`, to be easy to change. **(Decided)**
 - A unit on Hold that is attacked shoots back and steps to a tile next to it with more cover, if it has
-  the movement. It never goes more than 1 tile from the position its last order took it to, and never
+  the movement. It never steps nearer to an enemy it sees, never goes more than 1 tile from the position its last order took it to, and never
   breaks up its group. A unit on Move or Target keeps to its order. **(Decided)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
-- Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The
-  distance is to be chosen when hiding is built.
+- A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
+  away. What one unit sees, its whole side sees. **(Decided)**
+- What is not seen cannot be targeted or shot. **(Decided)**
+- Shooting, also shooting back, gives a unit away for that round and the next. **(Decided)**
+- When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
+  ends with a message and the unit holds. **(Decided)**
+- An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
+  next to it. The same when an enemy gets to a tile first. **(Decided)**
+- Your own hidden units are drawn faded.
+- To tweak later: a unit sent next to an enemy may step back to cover in the same round, as it has
+  arrived and is on Hold.
 
 ### Testing without enemy AI
 
@@ -319,7 +331,7 @@ The game loop comes first, as small as possible.
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
-| 11 | Hiding in forest and marsh | in review |
+| 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |

@@ -46,7 +46,7 @@ to the test list in `CMakeLists.txt`.
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
-| 1, 2, 3 | when it shoots: return fire, shoot on sight, ambush |
+| 1, 2 | when it shoots: return fire, shoot on sight |
 | F2 | command the other side (for testing, there is no enemy AI yet) |
 | Space | play the round: every unit carries out its order, and shoots by its command |
 | Left click an empty tile out of reach | let go of the unit |
@@ -64,6 +64,7 @@ to the test list in `CMakeLists.txt`.
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
+| `src/sight.hen` | hiding, and who sees whom (rules, no SDL) |
 | `src/fire.hen` | shooting: when a unit shoots, and at whom (rules, no SDL) |
 | `src/chase.hen` | chasing a target (rules, no SDL) |
 | `src/cover.hen` | stepping to cover under fire (rules, no SDL) |

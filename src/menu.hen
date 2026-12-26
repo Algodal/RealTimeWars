@@ -43,7 +43,7 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
     put(m, HOLD, group.NONE, true);
     put(m, CREATE, group.NONE, not grouped);
     for 0..<group.MAX_GROUPS -> sint g {
-        if m^.count < MOST - 5 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
+        if m^.count < MOST - 4 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
     }
     if m^.count == 3 then put(m, JOIN, group.NONE, false);    # -- no group to join
     sint old = group.lost_from(gs, u);
@@ -51,7 +51,6 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
     put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
     put_fire(m, RETURN);
     put_fire(m, ON_SIGHT);
-    put_fire(m, AMBUSH);
 }
 
 # -- open it at a pixel, moved so that all of it is on the screen
@@ -91,8 +90,8 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 9);
-    assert(n.items[6].fire == unit.Fire.RETURN and n.items[8].fire == unit.Fire.AMBUSH);
+    assert(n.count == 8);
+    assert(n.items[6].fire == unit.Fire.RETURN and n.items[7].fire == unit.Fire.ON_SIGHT);
     assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), HOLD) == 1 and find(ptrof(n), CREATE) == 2);
     assert(find(ptrof(n), JOIN) == -1 and find(ptrof(n), LEAVE) == -1 and find(ptrof(n), LEAD) == -1);
 }
@@ -109,7 +108,7 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     for 1..<4 -> sint i { group.create(ptrof(gs), i); }
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 10);    # -- groups 0 and 1, not the far one
+    assert(n.count == 9);    # -- groups 0 and 1, not the far one
     assert(n.items[3].group == 0 and n.items[4].group == 1);
     assert(find(ptrof(n), JOIN) == 3);
 }
@@ -138,7 +137,7 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 1900.0, 1070.0, 1920.0, 1080.0);
-    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 9);
+    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 8);
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 300.0, 200.0, 1920.0, 1080.0);
     assert(n.x == 300.0 and n.y == 200.0);
 }
@@ -155,7 +154,7 @@ proc find as (^Menu m, Action act) sint {
     assert(item_at(ptrof(n), 301.0, 201.0) == 0);
     assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 4.5) == 4);
     assert(item_at(ptrof(n), 299.0, 201.0) == -1);
-    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 9.5) == -1);
+    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 8.5) == -1);
 }
 
 # test "a lost unit can be told not to come back, or be added by hand" in "menu" {

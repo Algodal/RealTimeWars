@@ -8,11 +8,11 @@ sint NOBODY as -1;    # -- no unit
 
 type Side as enum { BLUE, RED };
 
-# -- when it shoots: only when shot at; at any enemy in range; at one that has come close
-type Fire as enum { RETURN, ON_SIGHT, AMBUSH };
+# -- when it shoots: when shot at or an enemy is next to it; at any enemy in range
+type Fire as enum { RETURN, ON_SIGHT };
 
 # -- what the alert over its head tells: about its group, then about its shooting
-type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES };
+type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES, LOST };    # -- LOST: its target
 
 type Unit as struct {
     sint x, y;        # -- the tile it is on
@@ -26,6 +26,8 @@ type Unit as struct {
     map.Cell post;    # -- where its last order took it: on Hold it stays near
     Fire fire;
     sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
+    map.Cell seen;    # -- where that enemy was seen last
+    sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
     sint left;        # -- the movement it has left
     bool attacked;    # -- just now
@@ -39,6 +41,17 @@ type Units as struct {
     [MAX_UNITS Unit] all;    # -- a unit is known by its index here
 };
 
+# -- how far apart, in tiles as walked
+proc steps as (sint ax, sint ay, sint bx, sint by) sint {
+    sint dx = ax - bx;
+    sint dy = ay - by;
+    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+}
+
+proc apart as (^Units us, sint a, sint b) sint {
+    return steps(us^.all[a].x, us^.all[a].y, us^.all[b].x, us^.all[b].y);
+}
+
 # -- put a new unit on a tile. NOBODY if the tile is taken or outside the map,
 # -- or there is no room for more units
 proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
@@ -47,6 +60,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     us^.all[us^.count] = {x, y, rules.INFANTRY_MOVE, path.start(x, y)};
     us^.all[us^.count].chase = NOBODY;
     us^.all[us^.count].post = {x, y};
+    us^.all[us^.count].left = rules.INFANTRY_MOVE;
     us^.all[us^.count].target = NOBODY;
     us^.all[us^.count].answer = NOBODY;
     us^.count += 1;
@@ -57,6 +71,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
 proc become as (^Unit u, path.Kind k) {
     u^.kind = k;
     u^.move = k == path.Kind.TRUCK ? rules.TRUCK_MOVE : rules.INFANTRY_MOVE;
+    u^.left = u^.move;
 }
 
 # -- the unit on a tile, or NOBODY
@@ -74,7 +89,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

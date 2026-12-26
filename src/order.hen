@@ -7,6 +7,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./sight" as sight;
 # import module "./group" as group;
 
 # -- what every unit of the selected group will do. The first is the leader
@@ -44,7 +45,7 @@ proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
         p^.who[i] = u;
         p^.routes[i] = shifted(o, us, m, u);
         if u == o^.selected then continue;
-        loop p^.routes[i].count > 1 and group.taken(gs, us, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, u) { p^.routes[i].count -= 1; }
+        loop p^.routes[i].count > 1 and group.taken(gs, us, m, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, u) { p^.routes[i].count -= 1; }
     }
     # -- never two on one tile: one of them stops a tile earlier, not the selected
     # -- one and not one that is already standing still
@@ -56,7 +57,7 @@ proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
                 if i == k or p^.who[i] == o^.selected or not meet(p, i, k) then continue;
                 if p^.routes[i].count == 1 or (p^.who[k] != o^.selected and p^.routes[i].count < p^.routes[k].count) then continue;
                 p^.routes[i].count -= 1;
-                loop p^.routes[i].count > 1 and group.taken(gs, us, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, p^.who[i]) { p^.routes[i].count -= 1; }
+                loop p^.routes[i].count > 1 and group.taken(gs, us, m, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, p^.who[i]) { p^.routes[i].count -= 1; }
                 more = true;
             }
         }
@@ -87,9 +88,9 @@ proc meet as (^Plan p, sint i, sint k) bool {
 
 # -- whether the arrow ends where the selected unit may stop: nobody outside the
 # -- group is there, and no member that cannot get out of the way
-proc can_stop as (^Orders o, ^unit.Units us, ^group.Groups gs) bool {
+proc can_stop as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     map.Cell end = path.last(ptrof(o^.arrow));
-    if group.taken(gs, us, end.x, end.y, o^.selected) then return false;
+    if group.taken(gs, us, m, end.x, end.y, o^.selected) then return false;
     for 0..<o^.plan.count -> sint i {
         map.Cell other = path.last(ptrof(o^.plan.routes[i]));
         if o^.plan.who[i] != o^.selected and other.x == end.x and other.y == end.y then return false;
@@ -140,7 +141,10 @@ proc aim as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe) 
     o^.arrow = o^.pinned;
     make_plan(o, us, gs, m);
     give(o, us);
-    for 0..<o^.plan.count -> sint i { us^.all[o^.plan.who[i]].chase = foe; }
+    for 0..<o^.plan.count -> sint i {
+        us^.all[o^.plan.who[i]].chase = foe;
+        if sight.sees(us, m, o^.side, foe) then us^.all[o^.plan.who[i]].seen = {us^.all[foe].x, us^.all[foe].y};
+    }
 }
 
 # -- select a unit. One that has an order shows it, ready to be undone
@@ -174,6 +178,7 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 # -- Out of reach, or once the order is given, a click lets go of the unit
 proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
+    if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
     bool other = u != unit.NOBODY and u != o^.selected and not group.together(gs, u, o^.selected);
     if o^.active and not o^.given and u != unit.NOBODY and us^.all[u].side != o^.side {
         aim(o, us, gs, m, u);
@@ -181,9 +186,9 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     }
     if o^.active and not o^.given and other then return;
     if o^.active and not o^.given and path.can_reach(ptrof(o^.reach), x, y) {
-        if group.taken(gs, us, x, y, o^.selected) then return;
+        if group.taken(gs, us, m, x, y, o^.selected) then return;
         hover(o, us, gs, m, x, y);
-        if can_stop(o, us, gs) then give(o, us);
+        if can_stop(o, us, gs, m) then give(o, us);
         return;
     }
     o^.active = false;
@@ -210,7 +215,7 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
     path.Reach next;
     path.explore_past(ptrof(next), m, kind, end.x, end.y, us^.all[o^.selected].move - path.length(ptrof(o^.arrow), m, kind), ptrof(o^.arrow));
     if path.nowhere(ptrof(next)) {
-        if can_stop(o, us, gs) then give(o, us);
+        if can_stop(o, us, gs, m) then give(o, us);
         return;
     }
     put_pin(o);
@@ -997,4 +1002,19 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
     assert(o.given and us.all[0].route.count == 3 and us.all[1].route.count == 2);
+}
+
+# test "a hidden enemy cannot be targeted, and a click there does not give it away" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 5, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(o.given and us.all[0].chase == unit.NOBODY and us.all[0].route.count == 3);
 }
