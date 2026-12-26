@@ -254,6 +254,8 @@ First numbers, to tune by playing:
   Falling back when losing still comes first. **(Decided)**
 - Every step, to cover and falling back too, is paid from the unit's movement for the round and goes at
   its normal speed. Without enough movement left it does not happen. **(Decided)**
+- A unit that falls back still shoots back when attacked, but makes no attack of its own in that round.
+  **(Decided)**
 - A unit reacts to a shot when it has landed, not while it flies. **(Decided)**
 
 ### Testing without enemy AI
