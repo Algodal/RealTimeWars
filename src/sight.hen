@@ -14,7 +14,7 @@ proc hides as (^unit.Units us, ^map.Map m, sint u) bool {
 proc sees as (^unit.Units us, ^map.Map m, unit.Side side, sint u) bool {
     if us^.all[u].side == side or not hides(us, m, u) then return true;
     for 0..<us^.count -> sint i {
-        if us^.all[i].side == side and unit.apart(us, i, u) <= rules.SEEN_FROM then return true;
+        if us^.all[i].side == side and us^.all[i].health > 0 and unit.apart(us, i, u) <= rules.SEEN_FROM then return true;
     }
     return false;
 }

@@ -42,7 +42,7 @@ proc ambushes as (^unit.Units us, ^map.Map m, sint u) bool {
 proc closest as (^unit.Units us, ^map.Map m, sint u, sint far) sint {
     sint best = unit.NOBODY;
     for 0..<us^.count -> sint i {
-        if us^.all[i].side == us^.all[u].side or unit.apart(us, i, u) > far then continue;
+        if us^.all[i].health <= 0 or us^.all[i].side == us^.all[u].side or unit.apart(us, i, u) > far then continue;
         if not sight.sees(us, m, us^.all[u].side, i) then continue;
         if best == unit.NOBODY or unit.apart(us, i, u) < unit.apart(us, best, u) then best = i;
     }
@@ -54,35 +54,78 @@ proc say as (^unit.Unit u, unit.Says what) {
     u^.alert = rules.ALERT;
 }
 
+# -- what one shot at a unit takes from it, where it stands now
+proc harm as (^unit.Units us, ^map.Map m, sint u) sint {
+    sint cover = rules.ground[sint(map.tile_at(m, us^.all[u].x, us^.all[u].y))].cover;
+    sint left = 100 - cover * rules.COVER_SAVES;
+    return left > 0 ? rules.DAMAGE * left / 100 : 0;
+}
+
+# -- all of it at once. Nobody chases a unit that is destroyed
+proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
+    for 0..<us^.count -> sint i {
+        if harms^[i] == 0 then continue;
+        ^unit.Unit u = ptrof(us^.all[i]);
+        u^.health = u^.health > harms^[i] ? u^.health - harms^[i] : 0;
+        u^.landing = rules.SHOT_TIME;
+        harms^[i] = 0;
+        if u^.health > 0 then continue;
+        for 0..<us^.count -> sint k {
+            if us^.all[k].chase == i then us^.all[k].chase = unit.NOBODY;
+        }
+    }
+}
+
 # -- everybody who wants to attack does, moving or not; then those attacked shoot
-# -- back, whatever their command. All at the same moment: who comes first in the
-# -- list makes no difference. True when there was a shot
+# -- back, whatever their command. All at the same moment, so a unit gets its shot in
+# -- before it is destroyed, and who comes first in the list makes no difference. Only
+# -- an ambush hits before the others shoot. True when there was a shot
 proc shoot as (^unit.Units us, ^map.Map m) bool {
     bool any = false;
     [unit.MAX_UNITS bool] now;
+    [unit.MAX_UNITS bool] first;
+    [unit.MAX_UNITS sint] harms;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
-        if u^.target != unit.NOBODY then continue;
+        if u^.health <= 0 or u^.target != unit.NOBODY then continue;
         u^.target = choice(us, m, i);
         if u^.target == unit.NOBODY then continue;
-        now[i] = true;
         any = true;
-        if ambushes(us, m, i) { say(u, STRIKES); } else { say(u, FIRES); }
+        now[i] = true;
+        first[i] = ambushes(us, m, i);
+        if first[i] then harms[u^.target] += harm(us, m, u^.target);
+    }
+    hurt(us, ptrof(harms));
+    # -- one destroyed by an ambush does not shoot, and nobody else shoots at it
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if not now[i] or first[i] then continue;
+        if u^.health > 0 and us^.all[u^.target].health > 0 then continue;
+        now[i] = false;
+        u^.target = unit.NOBODY;
     }
     for 0..<us^.count -> sint i {
         if not now[i] then continue;
         us^.all[i].loud = rules.GIVEN_AWAY + 1;    # -- only now, or it would matter who comes first
-        ^unit.Unit t = ptrof(us^.all[us^.all[i].target]);
+        if first[i] { say(ptrof(us^.all[i]), STRIKES); } else { say(ptrof(us^.all[i]), FIRES); }
+    }
+    for 0..<us^.count -> sint i {
+        if not now[i] then continue;
+        sint at = us^.all[i].target;
+        ^unit.Unit t = ptrof(us^.all[at]);
+        if not first[i] then harms[at] += harm(us, m, at);
         t^.attacked = true;
-        if t^.answer != unit.NOBODY then continue;
+        if t^.health <= 0 or t^.answer != unit.NOBODY then continue;
         t^.answer = i;
         t^.loud = rules.GIVEN_AWAY + 1;
+        harms[i] += harm(us, m, i);
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
+    hurt(us, ptrof(harms));
     return any;
 }
 
-# export { choose; begin; shoot; };
+# export { harm; choose; begin; shoot; };
 
 # test "shoot on sight: it attacks in range, and the other shoots back" in "fire" {
     map.Map m;
@@ -325,4 +368,123 @@ proc shoot as (^unit.Units us, ^map.Map m) bool {
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(m));
     assert(us.all[1].target == 0 and us.all[1].says == unit.Says.FIRES);
+}
+
+# test "cover takes a part of the damage" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 2, 5, 1, 1, map.Tile.MARSH);
+    map.fill(ptrof(m), 3, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 4, 5, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 5);
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    assert(harm(ptrof(us), ptrof(m), 0) == 40 and harm(ptrof(us), ptrof(m), 1) == 36);
+    assert(harm(ptrof(us), ptrof(m), 2) == 32 and harm(ptrof(us), ptrof(m), 3) == 24);
+}
+
+# test "an attack hurts both, as the other shoots back" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 60 and us.all[1].health == 60);
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 20 and us.all[1].health == 20);
+}
+
+# test "when both attack, both are hurt twice" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 20 and us.all[1].health == 20);
+}
+
+# test "a unit gets its shot in before it is destroyed" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].health = 40;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 60 and us.all[1].health == 0);
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 60 and us.all[1].health == 0);
+    assert(us.all[0].target == unit.NOBODY);    # -- nothing left to shoot at
+}
+
+# test "two can destroy each other" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[0].health = 30;
+    us.all[1].health = 30;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 0 and us.all[1].health == 0);
+}
+
+# test "three against one: it is destroyed, and only one of them is hurt" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 4);
+    unit.add(ptrof(us), ptrof(m), 5, 6);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[3].side = unit.Side.RED;
+    for 0..<3 -> sint i { us.all[i].fire = unit.Fire.ON_SIGHT; }
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 60 and us.all[1].health == 100 and us.all[2].health == 100 and us.all[3].health == 0);
+}
+
+# test "one destroyed by an ambush does not shoot" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].health = 40;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 0 and us.all[1].health == 100);
+    assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY and us.all[1].says == unit.Says.STRIKES);
+}
+
+# test "one that survives an ambush does" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
+    assert(us.all[0].health == 20 and us.all[1].health == 36);
 }

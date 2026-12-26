@@ -32,6 +32,7 @@ proc begin as (^Round r, ^unit.Units us) {
 # -- where a unit is right now
 proc spot as (^unit.Units us, sint i) Spot {
     ^unit.Unit u = ptrof(us^.all[i]);
+    if u^.gone then return {u^.fell_x, u^.fell_y};
     Spot s = {u^.x, u^.y};
     if u^.route.count < 2 then return s;
     s.x += (u^.route.cells[1].x - u^.x) * u^.along;
@@ -44,6 +45,7 @@ proc spot as (^unit.Units us, sint i) Spot {
 # -- finds its way again on every tile
 proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
     ^unit.Unit u = ptrof(us^.all[i]);
+    if u^.health <= 0 then return true;
     r032 time = dt;
     loop {
         if u^.along == 0.0 then choose_way(us, m, i);
@@ -83,6 +85,33 @@ proc choose_way as (^unit.Units us, ^map.Map m, sint i) {
     if chase.used(us, u^.x, u^.y, i) then u^.route = chase.aside(us, m, i);
 }
 
+# -- shots fly for a moment: only when they land is the health on the screen less, and
+# -- a destroyed unit off the map
+proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.landing > 0.0 then u^.landing -= dt;
+        if u^.landing > 0.0 or u^.gone then continue;
+        u^.shown = u^.health;
+        if u^.health > 0 then continue;
+        Spot s = spot(us, i);
+        u^.fell_x = s.x;
+        u^.fell_y = s.y;
+        u^.gone = true;
+        group.leave(gs, i);
+        group.forget(gs, i);
+        # -- far from everything, so that it is never near, seen or in the way
+        u^.x = -1000;
+        u^.y = -1000;
+        u^.along = 0.0;
+        u^.route = path.start(u^.x, u^.y);
+        u^.target = unit.NOBODY;
+        u^.answer = unit.NOBODY;
+        u^.says = unit.Says.DESTROYED;
+        u^.alert = rules.ALERT;
+    }
+}
+
 # -- play dt seconds
 proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) {
     if not r^.running then return;
@@ -90,6 +119,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<us^.count -> sint i {
         if not act(us, m, i, dt) then done = false;
     }
+    land(us, gs, dt);
     sight.remember(us, m);
     if r^.shots > 0.0 then r^.shots -= dt;
     if fire.shoot(us, m) then r^.shots = rules.SHOT_TIME;
@@ -333,6 +363,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     unit.add(ptrof(us), ptrof(m), 9, 5);
     us.all[4].side = unit.Side.RED;
     Round r;
+    for 0..<us.count -> sint i { us.all[i].health = 10000; }    # -- enough for every round
     for 0..<4 -> sint i { us.all[i].chase = 4; }
     for 0..<4 {
         begin(ptrof(r), ptrof(us));
@@ -430,6 +461,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     us.all[1].side = unit.Side.RED;
     us.all[0].fire = unit.Fire.ON_SIGHT;
     Round r;
+    for 0..<us.count -> sint i { us.all[i].health = 10000; }    # -- enough for every round
     for 0..<3 {
         begin(ptrof(r), ptrof(us));
         advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
@@ -543,6 +575,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     us.all[1].route.cells[0] = {6, 5};
     us.all[1].route.cells[1] = {7, 5};
     Round r;
+    for 0..<us.count -> sint i { us.all[i].health = 10000; }    # -- enough for every round
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
@@ -635,4 +668,84 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(us.all[0].target == 1 and us.all[0].x == 7 and not r.running);
+}
+
+# test "a destroyed unit is there until the shot lands, then its tile is free" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].health = 40;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    assert(us.all[1].health == 0 and unit.unit_at(ptrof(us), 6, 5) == 1 and us.all[0].shown == 100);
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and unit.unit_at(ptrof(us), 6, 5) == unit.NOBODY and us.all[0].shown == 60);
+    Spot s = spot(ptrof(us), 1);
+    assert(us.all[1].gone and s.x == 6.0 and s.y == 5.0);
+}
+
+# test "its order ends with it" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    us.all[0].health = 40;
+    us.all[0].route.count = 4;
+    for 0..<4 -> sint i { us.all[0].route.cells[i] = {4, 5 + i}; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].gone and us.all[0].fell_y < 5.1);
+}
+
+# test "with the target destroyed the chase is over" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 5, 4);
+    us.all[0].chase = 1;
+    us.all[2].chase = 1;
+    us.all[1].health = 40;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].chase == unit.NOBODY and us.all[2].chase == unit.NOBODY and us.all[1].gone);
+}
+
+# test "when the leader is destroyed the next one leads, and it does not come back" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 6);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[2].side = unit.Side.RED;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[2].fire = unit.Fire.ON_SIGHT;
+    us.all[0].health = 40;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(gs.all[0].count == 1 and group.is_leader(ptrof(gs), 1));
+    group.settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 1 and group.lost_from(ptrof(gs), 0) == group.NONE);
 }
