@@ -63,6 +63,7 @@ proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if not u^.attacked and not u^.stopped then continue;
+        if unit.ready(us, i) then continue;    # -- first the attack it was told to make
         u^.attacked = false;
         u^.stopped = false;
         if u^.health <= 0 or u^.broke or u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards then continue;    # -- it has an order

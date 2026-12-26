@@ -38,15 +38,18 @@ to the test list in `CMakeLists.txt`.
 |---|---|
 | Left click a unit | select it: the tiles it can reach light up. One at a time: give its order or let it go first |
 | Move the mouse | draw its arrow, tile by tile |
-| Left click a lit tile | give the order; on the unit itself, stay |
-| Left click an enemy, with a unit selected | target it: chase and attack it, round after round |
-| Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
-| Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
-| Right click a unit, nothing selected | its menu: move, hold, guard, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
+| Left click a blue tile | choose where it goes; on the unit itself, stay. Then the tiles it can attack from there turn red |
+| Left click a red tile | choose what it attacks from there: an enemy, or the location if there is none. Again on that enemy: its location. May be left out |
+| Left click an enemy before choosing where to go | chase it: follow and attack it, round after round |
+| Shift + left click lit tiles | fix the route up to that tile and draw on from there; the last tile is the one where the movement runs out |
+| Esc | undo the last choice: what to attack, where to go (each fixed tile), the selection. Closes a menu first |
+| Right click a unit | its menu: move, attack, hold, guard, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
+| Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
+| F | choose what to attack from where the unit is, without moving |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
-| T, then left click | guard: a unit of yours, or a tile. Right click cancels |
+| T, then left click | guard: a unit of yours, or a tile. Esc cancels |
 | 1, 2 | when it shoots: return fire, shoot on sight |
 | 3, 4 | when it is losing: fall back, fight to the end |
 | F2 | command the other side (for testing, there is no enemy AI yet) |
@@ -55,7 +58,6 @@ to the test list in `CMakeLists.txt`.
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F11 | fullscreen on and off |
-| Esc | close the menu, or quit |
 
 ## Source
 

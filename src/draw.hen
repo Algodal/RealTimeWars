@@ -286,6 +286,15 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         y += 14.0;
         menu.Action act = n^.items[i].act;
         if act == menu.Action.MOVE   { text(ren, x, y, 2.0, @(.direct) ptrof("Move" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("M" 0)); }
+        if act == menu.Action.ATTACK { text(ren, x, y, 2.0, @(.direct) ptrof("Attack..." 0)); text(ren, key, y, 2.0, @(.direct) ptrof("F" 0)); }
+        if act == menu.Action.GO { text(ren, x, y, 2.0, @(.direct) ptrof("Move here" 0)); }
+        if act == menu.Action.STRIKE { text(ren, x, y, 2.0, @(.direct) ptrof("Attack" 0)); }
+        if act == menu.Action.SHELL { text(ren, x, y, 2.0, @(.direct) ptrof("Attack this tile" 0)); }
+        if act == menu.Action.CHASE { text(ren, x, y, 2.0, @(.direct) ptrof("Chase" 0)); }
+        if act == menu.Action.WARD { text(ren, x, y, 2.0, @(.direct) ptrof("Guard this tile" 0)); }
+        if act == menu.Action.PLAY { text(ren, x, y, 2.0, @(.direct) ptrof("Play the round" 0)); text(ren, key - 64.0, y, 2.0, @(.direct) ptrof("Space" 0)); }
+        if act == menu.Action.FULLSCREEN { text(ren, x, y, 2.0, @(.direct) ptrof("Fullscreen" 0)); text(ren, key - 32.0, y, 2.0, @(.direct) ptrof("F11" 0)); }
+        if act == menu.Action.QUIT { text(ren, x, y, 2.0, @(.direct) ptrof("Quit" 0)); }
         if act == menu.Action.HOLD   { text(ren, x, y, 2.0, @(.direct) ptrof("Hold" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("H" 0)); }
         if act == menu.Action.GUARD  { text(ren, x, y, 2.0, @(.direct) ptrof("Guard..." 0));          text(ren, key, y, 2.0, @(.direct) ptrof("T" 0)); }
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
@@ -461,32 +470,97 @@ proc crosshairs as (^sdl.Renderer ren, round.Spot s, view.View v) {
 
 # -- a line from a unit to the one it shoots at: red for its attack, orange for its
 # -- shot back, a little to the side so that both can be seen
+# -- the tiles the selected unit can attack from the end of its move, and what a click on
+# -- the one under the cursor would attack
+proc draw_range as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v) {
+    if not order.aims(o, us) then return;
+    sdl.SetRenderDrawColor(ren, 230, 60, 50, 95);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not order.can_strike(o, us, m, x, y) then continue;
+            sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
+            sdl.RenderFillRect(ren, ptrof(t));
+        }
+    }
+}
+
+# -- one pixel to the side of a line, the same side from either end
+proc beside as (round.Spot a, round.Spot b) round.Spot {
+    r032 dx = b.x - a.x;
+    r032 dy = b.y - a.y;
+    r032 long = sdl.fabsf(dx) + sdl.fabsf(dy);
+    if long == 0.0 then return {0.0, 1.0};
+    if dy < 0.0 or (dy == 0.0 and dx < 0.0) then long = -long;
+    return {-dy / long, dx / long};
+}
+
+# -- a line 5 pixels thick between the middles of two places, moved aside
+proc stroke as (^sdl.Renderer ren, round.Spot a, round.Spot b, view.View v, r032 aside) {
+    round.Spot n = beside(a, b);
+    for 0..<9 -> sint k {    # -- half pixels, or a slanted line has holes
+        r032 d = aside + (k - 4.0) / 2.0;
+        sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + d * n.x, v.y + (a.y + 0.5) * v.tile + d * n.y,
+                       v.x + (b.x + 0.5) * v.tile + d * n.x, v.y + (b.y + 0.5) * v.tile + d * n.y);
+    }
+}
+
+# -- a red frame: the location is attacked, whoever is there
+proc frame as (^sdl.Renderer ren, r032 x, r032 y, view.View v) {
+    r032 left = v.x + x * v.tile;
+    r032 top = v.y + y * v.tile;
+    sdl.SetRenderDrawColor(ren, 200, 20, 20, 255);
+    for 0..<6 -> sint k {
+        sdl.FRect box = {left + k, top + k, v.tile - GAP - k * 2.0, v.tile - GAP - k * 2.0};
+        sdl.RenderRect(ren, ptrof(box));
+    }
+}
+
+# -- the attacks planned by our side: a red line from where the unit will be to an enemy
+# -- in crosshairs, or to a framed tile
+proc draw_attacks as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
+    if order.aims(o, us) and order.can_strike(o, us, m, hover.x, hover.y) {
+        sint under = unit.unit_at(us, hover.x, hover.y);
+        if under != unit.NOBODY and us^.all[under].side != o^.side and sight.sees(us, m, o^.side, under) { crosshairs(ren, round.spot(us, under), v); }
+        else if under == unit.NOBODY or us^.all[under].side != o^.side { frame(ren, hover.x, hover.y, v); }
+    }
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.goal == unit.Goal.NONE or u^.side != o^.side then continue;
+        map.Cell end = path.last(ptrof(u^.route));
+        round.Spot b = {u^.mark.x, u^.mark.y};
+        if u^.goal == unit.Goal.TILE { frame(ren, b.x, b.y, v); }
+        else {
+            if sight.sees(us, m, o^.side, u^.prey) then b = round.spot(us, u^.prey);    # -- else where it was
+            crosshairs(ren, b, v);
+        }
+        sdl.SetRenderDrawColor(ren, 200, 20, 20, 255);
+        stroke(ren, {end.x, end.y}, b, v, 0.0);
+    }
+}
+
 proc draw_shots as (^sdl.Renderer ren, ^unit.Units us, view.View v) {
     for 0..<us^.count -> sint i {
         if us^.all[i].alert <= 0.0 then continue;
         sdl.SetRenderDrawColor(ren, 255, 170, 40, 255);
-        if us^.all[i].answer != unit.NOBODY then draw_shot(ren, us, v, i, us^.all[i].answer, 7.0);
+        if us^.all[i].answer != unit.NOBODY then draw_shot(ren, us, v, i, round.spot(us, us^.all[i].answer), 7.0);
         sdl.SetRenderDrawColor(ren, 220, 30, 30, 255);
-        if us^.all[i].target != unit.NOBODY then draw_shot(ren, us, v, i, us^.all[i].target, -7.0);
+        if us^.all[i].target != unit.NOBODY then draw_shot(ren, us, v, i, round.spot(us, us^.all[i].target), -7.0);
+        if us^.all[i].wasted then draw_shot(ren, us, v, i, {us^.all[i].mark.x, us^.all[i].mark.y}, -7.0);
     }
 }
 
-proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, sint to, r032 aside) {
+proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, round.Spot b, r032 aside) {
     round.Spot a = round.spot(us, from);
-    round.Spot b = round.spot(us, to);
-    for 0..<5 -> sint k {
-        r032 d = aside + k - 2.0;
-        sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + d, v.y + (a.y + 0.5) * v.tile + d,
-                       v.x + (b.x + 0.5) * v.tile + d, v.y + (b.y + 0.5) * v.tile + d);
-    }
+    stroke(ren, a, b, v, aside);
+    round.Spot n = beside(a, b);
     # -- the shot itself flies along the line, then flashes where it hits
     r032 flown = (rules.ALERT - us^.all[from].alert) / rules.SHOT_TIME;
     if flown < 0.0 or flown > 1.0 then return;
     r032 way = flown / 0.6;
     r032 size = v.tile * 0.09;
     if way > 1.0 { way = 1.0; size = v.tile * 0.24; }
-    r032 x = v.x + (a.x + (b.x - a.x) * way + 0.5) * v.tile + aside;
-    r032 y = v.y + (a.y + (b.y - a.y) * way + 0.5) * v.tile + aside;
+    r032 x = v.x + (a.x + (b.x - a.x) * way + 0.5) * v.tile + aside * n.x;
+    r032 y = v.y + (a.y + (b.y - a.y) * way + 0.5) * v.tile + aside * n.y;
     circle(ren, x, y, size, {1.0, 0.95, 0.35, 1.0});
 }
 
@@ -494,6 +568,7 @@ proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, si
 proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
     draw_map(ren, m, v, hover);
     if o^.active and not o^.given and not o^.choosing then draw_reach(ren, m, us, o, gs, v);
+    draw_range(ren, m, us, o, v);
     draw_guards(ren, m, us, o, v, hover);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
@@ -517,6 +592,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
         }
     }
     draw_targets(ren, m, us, o, v, hover);
+    draw_attacks(ren, m, us, o, v, hover);
     draw_units(ren, m, us, o, gs, v);
     draw_shots(ren, us, v);
     draw_blasts(ren, us, v);

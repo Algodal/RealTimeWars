@@ -137,6 +137,7 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
         u^.fell_x = s.x;
         u^.fell_y = s.y;
         u^.gone = true;
+        u^.goal = unit.Goal.NONE;
         u^.chase = unit.NOBODY;
         u^.guards = false;
         group.leave(gs, i);
@@ -168,7 +169,11 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     if r^.shots > 0.0 then done = false;
     if retreat.start(us, m) then done = false;
     if cover.take(us, gs, m) then done = false;
-    if done { r^.running = false; r^.played += 1; }
+    if done and fire.waste(us) { r^.shots = rules.SHOT_TIME; done = false; }
+    if not done then return;
+    for 0..<us^.count -> sint i { us^.all[i].goal = unit.Goal.NONE; }    # -- for one round only
+    r^.running = false;
+    r^.played += 1;
 }
 
 # export { Round; Spot; begin; spot; advance; };
@@ -1389,4 +1394,130 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     assert(not r.running);
     assert(us.all[0].x == 5 and us.all[0].y == 6);
     assert(us.all[1].x == 7 and us.all[1].y == 5);
+}
+
+# test "it saves its shot for the enemy it was told to attack" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[0].route.count = 4;
+    for 0..<4 -> sint i { us.all[0].route.cells[i] = {3 + i * 1, 5 + i * 0}; }
+    unit.add(ptrof(us), ptrof(m), 4, 7);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].weapon.damage = 0;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 2;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[0].x == 6 and us.all[0].target == 2);
+    assert(us.all[1].health == 100 and us.all[2].health == 60);
+}
+
+# test "that enemy out of range, it shoots by its command" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    us.all[1].route.count = 4;
+    for 0..<4 -> sint i { us.all[1].route.cells[i] = {5 + i * 1, 5 + i * 0}; }
+    unit.add(ptrof(us), ptrof(m), 3, 7);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].weapon.damage = 0;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 1;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[1].health == 100 and us.all[2].health == 60);
+}
+
+# test "under return fire it attacks whom it was told to, in range" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 1;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[1].health == 60);
+}
+
+# test "an attack on a location hits whoever is on it, seen or not" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    map.fill(ptrof(m), 5, 5, 1, 1, map.Tile.FOREST);
+    us.all[0].goal = unit.Goal.TILE;
+    us.all[0].mark = {5, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[1].health == 68);
+}
+
+# test "it waits for an enemy to come to the location" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    us.all[1].route.count = 4;
+    for 0..<4 -> sint i { us.all[1].route.cells[i] = {5 + i * 0, 8 + i * -1}; }
+    us.all[0].goal = unit.Goal.TILE;
+    us.all[0].mark = {5, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[1].y == 5 and us.all[1].health == 60);
+}
+
+# test "nobody there, the shot is wasted and gives it away" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 0;
+    map.fill(ptrof(m), 3, 5, 1, 1, map.Tile.FOREST);
+    us.all[0].goal = unit.Goal.TILE;
+    us.all[0].mark = {5, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].goal == unit.Goal.NONE);
+    assert(us.all[0].wasted and us.all[0].loud > 0 and us.all[0].target == unit.NOBODY);
+    assert(us.all[1].health == 100);
 }

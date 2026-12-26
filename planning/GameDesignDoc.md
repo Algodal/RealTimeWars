@@ -37,7 +37,12 @@ All **Decided**.
   tile is the final one. A route never crosses itself. **(Decided)**
 - One unit at a time: while a route is being drawn, no other unit can be selected. The unit is let go
   when its order is given and there is nothing left to do, or by hand. **(Decided)**
-- Right click is undo: the order first, then each fixed tile, then the selection. **(Decided)**
+- The left button does one step after the other: select a unit, choose where it goes, choose what it
+  attacks: an enemy, or the tile if there is none. A second click on that enemy takes its tile instead.
+  **(Decided)**
+- The right button always opens the menu of what is under the cursor: a unit, or a tile. **(Decided)**
+- Esc undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
+  in the menu of any tile. **(Decided; quitting is To test)**
 - During play, events may stop a unit or divert its path.
 
 ### Ending a round (Decided)
@@ -75,7 +80,7 @@ no split into passive and active commands. **(Decided)**
 |---|---|---|---|
 | Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built |
 | Move | follows the drawn path | on arrival, then Hold | built |
-| Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
+| Chase | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost, then Hold | built |
 | Patrol | walks a route back and forth | when cancelled | planned |
 | Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
@@ -91,26 +96,34 @@ How moving works:
 - One that was stopped may use the movement it has left to step to cover. The player cannot use what is
   left once the round begins. **(Decided)**
 
-Planned next, in this order **(Decided)**:
-1. **Attack after moving.** An order is made of two choices: where to go (the same place is fine), then
-   what to attack from there: a unit *or* a location, never both. The unit saves its shot for that. Pushed
-   off course, it still attacks its choice if that is in range; if not, it follows its shooting command.
-   Attack is one shot from where the unit ends; Target, following an enemy round after round, becomes
-   **Chase**.
-2. **Attacking a location** hits whoever is on it, seen or not.
-3. **A plan that can be seen:** all goals and attacks chosen are drawn on the map, like a military plan,
-   and then the round plays it out. Tab goes to the next unit without an order.
+How attacking after a move works **(To test)**:
+- An order is made of two choices: where to go (the same place is fine), then what to attack from there:
+  an enemy *or* a location, never both. The second may be left out. **(Decided)**
+- The unit keeps its shot for that attack, and makes it once its move is over. It still shoots back when
+  it is attacked on the way.
+- Pushed off course, it still attacks its choice if that is in range. If not, or if it chose nothing, it
+  shoots by its command. **(Decided)**
+- A location: whoever is on it is hit, seen or not. The unit waits for an enemy to come there; when all
+  moves are over and nobody came, it fires all the same. That shot is wasted and gives it away.
+- A click on a hidden enemy attacks the location, so that it is not given away.
+- In a group everybody gets the attack; those out of range shoot by their command.
+- It is for one round and one shot. To follow an enemy round after round is Chase.
+- All goals and attacks chosen are drawn on the map, like a military plan, and then the round plays it
+  out. **(Decided)**
+
+Next: Tab goes to the next unit without an order.
 
 Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
 cover several tiles. **(Later)**
 
-How Target works **(Decided)**:
-- Select a unit and click an enemy at any distance. The whole group gets the target.
+How Chase works **(Decided)**:
+- Select a unit and click an enemy at any distance, before choosing where to go, or use the menu of the
+  enemy. The whole group chases it.
 - It goes by the shortest way to the nearest free tile it can shoot from, 2 tiles away. It looks again on
   every tile, so it follows an enemy that moves.
 - It moves no more than its movement in a round and carries on in the next one.
 - It attacks its target whatever its shooting command. Other enemies only under that command.
-- Right click or Hold takes the target back. A new order replaces it.
+- Undo or Hold takes the chase back. A new order replaces it.
 
 How Guard works **(Decided)**:
 - Select a unit, press T, and click a unit of yours or a tile, at any distance. The whole group guards it.
@@ -133,7 +146,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
   strikes first when an enemy comes next to it. So hiding is a choice: wait for the first strike, or
   shoot on sight from 2 tiles and be seen. **(Decided)**
 - Under return fire a unit does not chase; when they are apart again it stops. **(Decided)**
-- Guard, Target and Hunt may always attack the enemies they are after.
+- Guard, Chase and Hunt may always attack the enemies they are after.
 - Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
 - **The first step is free:** a unit that moves when the round begins neither shoots nor is shot at until
   it has made its first step. So stepping out of range works, and is the only way a shot does not come.
@@ -161,7 +174,7 @@ when its health is 30 or less. **(Decided)**
 
 ### Whom do I shoot? (Decided, automatic)
 
-In this order: the enemy it was told to target; one its group can destroy right now, all together; the
+In this order: the enemy it was told to attack or chase; one its group can destroy right now, all together; the
 one it can destroy in the fewest shots, which depends on health and cover; the closest.
 
 - Groups concentrate their fire: once enough shots are aimed at an enemy to destroy it, the others take
@@ -216,7 +229,7 @@ First numbers, to tune by playing:
 - Every number of the game is in one file, `src/rules.hen`, to be easy to change. **(Decided)**
 - A unit on Hold that is attacked shoots back and steps to a tile next to it with more cover, if it has
   the movement. It never steps nearer to an enemy it sees, never goes more than 1 tile from the position its last order took it to, and never
-  breaks up its group. A unit on Move or Target keeps to its order. **(Decided)**
+  breaks up its group. A unit on Move or Chase keeps to its order. **(Decided)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
 - A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
@@ -239,7 +252,7 @@ mode, not for the released game.
 ### Groups
 
 - A group of units takes orders as if it were one unit; positioning is automatic. **(Decided)**
-- A right click on a unit, with nothing selected, opens its menu: move, create group, add to group,
+- A right click on a unit opens its menu: move, attack, hold, guard, create group, add to group,
   remove from group, make leader. What does not apply is grey. Each has a key too. **(Decided)**
 - A group has 1 to 6 members. The first one leads, and any member can be made leader. When the leader
   leaves, the next member leads. **(Decided)**
@@ -384,7 +397,7 @@ The game loop comes first, as small as possible.
 | 6 | Several units with their own commands, moving at once | done |
 | 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
-| 9 | Target: chase and attack one enemy | done |
+| 9 | Chase: follow and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |

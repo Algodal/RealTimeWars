@@ -106,6 +106,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
         us^.all[i].route = path.start(us^.all[i].x, us^.all[i].y);
         us^.all[i].chase = unit.NOBODY;
         us^.all[i].guards = false;
+        us^.all[i].goal = unit.Goal.NONE;
     }
 }
 
@@ -131,8 +132,79 @@ proc give as (^Orders o, ^unit.Units us) {
         us^.all[o^.plan.who[i]].route = o^.plan.routes[i];
         us^.all[o^.plan.who[i]].chase = unit.NOBODY;
         us^.all[o^.plan.who[i]].guards = false;
+        us^.all[o^.plan.who[i]].goal = unit.Goal.NONE;
     }
     o^.given = true;
+}
+
+# -- where to go is chosen, and now what to attack from there can be. Not for a chase
+# -- or a guard: those look for themselves
+proc aims as (^Orders o, ^unit.Units us) bool {
+    ^unit.Unit u = ptrof(us^.all[o^.selected]);
+    return o^.active and o^.given and u^.chase == unit.NOBODY and not u^.guards;
+}
+
+# -- a unit of the group could shoot at x, y from where it will be, and none will be on it
+proc can_strike as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) bool {
+    if not o^.active or not map.inside(m, x, y) then return false;
+    bool any = false;
+    for 0..<o^.plan.count -> sint i {
+        map.Cell end = path.last(ptrof(o^.plan.routes[i]));
+        if end.x == x and end.y == y then return false;
+        if unit.hits(us, o^.plan.who[i], unit.steps(end.x, end.y, x, y)) then any = true;
+    }
+    return any;
+}
+
+# -- drop what follows the cursor: the arrow ends at the last pin
+proc rest as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    o^.choosing = false;
+    if o^.active and not o^.given then loosen(o, us, gs, m);
+}
+
+# -- go no further than the last pin, or stay: then the attack can be chosen
+proc stand as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
+    if not o^.active then return false;
+    o^.choosing = false;
+    if aims(o, us) then return true;
+    if o^.given then restart(o, us, gs, m, o^.selected);
+    loosen(o, us, gs, m);
+    if not can_stop(o, us, gs, m) then return false;
+    give(o, us);
+    return true;
+}
+
+# -- the group attacks this enemy after its move, or the location when foe is NOBODY
+proc strike as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe, sint x, sint y) {
+    if not can_strike(o, us, m, x, y) or not stand(o, us, gs, m) then return;
+    for 0..<o^.plan.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[o^.plan.who[i]]);
+        u^.goal = foe == unit.NOBODY ? unit.Goal.TILE : unit.Goal.FOE;
+        u^.prey = foe;
+        u^.mark = {x, y};
+    }
+}
+
+# -- select a unit and take back its order: where to go is chosen anew
+proc restart as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
+    clear(us, gs, u);
+    pick(o, us, gs, m, u);
+}
+
+# -- the selected unit could be sent to x, y, instead of where it goes now
+proc can_go as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) bool {
+    if not o^.active or not map.inside(m, x, y) or group.taken(gs, us, m, x, y, o^.selected) then return false;
+    if not o^.given then return path.can_reach(ptrof(o^.reach), x, y);
+    ^unit.Unit u = ptrof(us^.all[o^.selected]);
+    path.Reach r;
+    path.explore(ptrof(r), m, group.travels(gs, us, o^.selected), u^.x, u^.y, u^.move);
+    return path.can_reach(ptrof(r), x, y);
+}
+
+proc go as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
+    if not can_go(o, us, gs, m, x, y) then return;
+    if o^.given then restart(o, us, gs, m, o^.selected);
+    click(o, us, gs, m, x, y);
 }
 
 # -- the order lasts over the rounds and has no route: one begun is dropped
@@ -181,10 +253,16 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     loosen(o, us, gs, m);
     if us^.all[u].chase != unit.NOBODY { aim(o, us, gs, m, us^.all[u].chase); return; }
     if us^.all[u].guards { protect(o, us, gs, m, us^.all[u].ward, us^.all[u].place); return; }
-    if us^.all[u].route.count < 2 then return;
+    unit.Goal goal = us^.all[u].goal;
+    if us^.all[u].route.count < 2 and goal == unit.Goal.NONE then return;
     o^.arrow = us^.all[u].route;
     make_plan(o, us, gs, m);
     give(o, us);
+    for 0..<o^.plan.count -> sint i {    # -- what they attack stays the same
+        us^.all[o^.plan.who[i]].goal = goal;
+        us^.all[o^.plan.who[i]].prey = us^.all[u].prey;
+        us^.all[o^.plan.who[i]].mark = us^.all[u].mark;
+    }
 }
 
 # -- the cursor is on x, y: draw the arrow to it
@@ -196,8 +274,10 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     make_plan(o, us, gs, m);
 }
 
-# -- select a unit, or give the selected one its order: target the enemy on x, y,
-# -- however far, or go to x, y. On the unit
+# -- The left button, one step after the other: select a unit; choose where it goes; choose
+# -- what it attacks from there, an enemy or an empty tile. A second click on that enemy
+# -- attacks its tile instead. An enemy clicked before a place to go is chased, however
+# -- far. On the unit
 # -- itself the order is to stay. A tile another unit is on or going to is
 # -- refused: no other unit can be selected while this one still needs its order.
 # -- Out of reach, or once the order is given, a click lets go of the unit
@@ -211,8 +291,15 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
         protect(o, us, gs, m, u, {x, y});
         return;
     }
+    bool enemy = u != unit.NOBODY and us^.all[u].side != o^.side;
+    if aims(o, us) and can_strike(o, us, m, x, y) and (enemy or u == unit.NOBODY or u == o^.selected) {
+        ^unit.Unit me = ptrof(us^.all[o^.selected]);
+        bool again = me^.goal == unit.Goal.FOE and me^.prey == u;
+        strike(o, us, gs, m, enemy and not again ? u : unit.NOBODY, x, y);
+        return;
+    }
     bool other = u != unit.NOBODY and u != o^.selected and not group.together(gs, u, o^.selected);
-    if o^.active and not o^.given and u != unit.NOBODY and us^.all[u].side != o^.side {
+    if o^.active and not o^.given and enemy {
         aim(o, us, gs, m, u);
         return;
     }
@@ -257,11 +344,16 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
 # -- let go of the unit; an arrow whose order was not given is dropped
 proc let_go as (^Orders o) { o^.active = false; o^.choosing = false; }
 
-# -- take back the last pin, and the order if it was given; with none, deselect
+# -- take back the last choice: what to attack, then the order, then pin by pin, then the
+# -- selection
 proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     if not o^.active then return;
     if o^.choosing { o^.choosing = false; return; }
     if o^.pins == 0 { o^.active = false; return; }
+    if o^.given and us^.all[o^.selected].goal != unit.Goal.NONE {
+        for 0..<o^.plan.count -> sint i { us^.all[o^.plan.who[i]].goal = unit.Goal.NONE; }
+        return;
+    }
     if o^.given {
         o^.given = false;
         clear(us, gs, o^.selected);
@@ -271,7 +363,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1140,4 +1232,139 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     choose_ward(ptrof(o));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 4, 5);
     for 0..<2 -> sint i { assert(us.all[i].guards and us.all[i].ward == unit.NOBODY and us.all[i].place.x == 4); }
+}
+
+# test "select, move, target: an enemy, then its tile, then the enemy again" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(aims(ptrof(o), ptrof(us)) and us.all[0].goal == unit.Goal.NONE);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(us.all[0].goal == unit.Goal.FOE and us.all[0].prey == 1 and us.all[0].route.count == 3 and us.all[0].chase == unit.NOBODY);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(us.all[0].goal == unit.Goal.TILE and us.all[0].mark.x == 9 and us.all[0].mark.y == 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(us.all[0].goal == unit.Goal.FOE);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 6);
+    assert(us.all[0].goal == unit.Goal.TILE and us.all[0].mark.x == 7 and us.all[0].mark.y == 6 and o.active);
+}
+
+# test "undo takes back the attack, the move and the selection, one by one" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[0].goal == unit.Goal.NONE and o.given and us.all[0].route.count == 3);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not o.given and us.all[0].route.count == 1);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(not o.active);
+}
+
+# test "to stay and attack is an order too, and is still there when picked again" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(us.all[0].goal == unit.Goal.FOE and us.all[0].route.count == 1);
+    let_go(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(o.given and us.all[0].goal == unit.Goal.FOE and us.all[0].prey == 1);
+}
+
+# test "choosing the attack, a click on another unit selects it, one out of range lets go" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    unit.add(ptrof(us), ptrof(m), 15, 5);
+    us.all[2].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 6);
+    assert(o.active and o.selected == 1 and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 2);
+    let_go(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 15, 5);
+    assert(not o.active and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 2);
+}
+
+# test "a hidden enemy is attacked as a location: the click does not give it away" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    map.fill(ptrof(m), 7, 5, 1, 1, map.Tile.FOREST);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(us.all[0].goal == unit.Goal.TILE);
+}
+
+# test "the whole group gets the attack" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 6);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[2].side = unit.Side.RED;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(us.all[0].goal == unit.Goal.FOE and us.all[1].goal == unit.Goal.FOE and us.all[1].prey == 2);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[1].goal == unit.Goal.NONE and us.all[1].route.count == 3);
+}
+
+# test "sent elsewhere by the menu, the old order is gone" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(can_go(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 7) and not can_go(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 6));
+    go(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 7);
+    assert(o.given and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 3 and path.last(ptrof(us.all[0].route)).y == 7);
+    restart(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(o.active and not o.given and us.all[0].route.count == 1);
 }
