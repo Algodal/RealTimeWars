@@ -45,7 +45,27 @@ proc threatened as (^unit.Units us, ^map.Map m, sint u) bool {
     for 0..<us^.count -> sint i {
         ^unit.Unit foe = ptrof(us^.all[i]);
         if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
-        if unit.apart(us, u, i) <= foe^.move + rules.RANGE then return true;
+        if unit.apart(us, u, i) <= foe^.move + foe^.weapon.farthest then return true;
+    }
+    return false;
+}
+
+# -- an enemy it sees can shoot at x, y from where it is now
+proc exposed as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if unit.hits(us, i, unit.steps(x, y, foe^.x, foe^.y)) then return true;
+    }
+    return false;
+}
+
+# -- from x, y it can shoot at an enemy it sees
+proc useful as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit foe = ptrof(us^.all[i]);
+        if foe^.health <= 0 or foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if unit.hits(us, u, unit.steps(x, y, foe^.x, foe^.y)) then return true;
     }
     return false;
 }
@@ -81,12 +101,12 @@ proc start as (^unit.Units us, ^map.Map m) bool {
     return any;
 }
 
-# -- how good a tile is to fall back to. Out of the enemy's range comes first. There
+# -- how good a tile is to fall back to. Where no enemy can shoot at it comes first. There
 # -- cover and a hiding place are worth stopping one tile earlier for, not two: right
 # -- next to the fight they are no escape. In range only getting away counts
-proc refuge as (^map.Map m, sint x, sint y, sint far) sint {
+proc refuge as (^unit.Units us, ^map.Map m, sint u, sint x, sint y, sint far) sint {
     sint points = cover.points(m, x, y);
-    if far <= rules.RANGE then return far * 100 + points;
+    if exposed(us, m, u, x, y) then return far * 100 + points;
     return 100000 + far * 2 + points + rules.ground[sint(map.tile_at(m, x, y))].hides;
 }
 
@@ -112,17 +132,17 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     sint now = danger(us, m, u, me^.x, me^.y);
     map.Cell best = {me^.x, me^.y};
     sint most_worth = -1;    # -- on another unit's tile, any other is better
-    if not chase.used(us, me^.x, me^.y, u) then most_worth = fights ? cover.points(m, me^.x, me^.y) : refuge(m, me^.x, me^.y, now);
+    if not chase.used(us, me^.x, me^.y, u) then most_worth = fights ? cover.points(m, me^.x, me^.y) : refuge(us, m, u, me^.x, me^.y, now);
     sint most_wide = fights ? 0 : gap(us, m, u, me^.x, me^.y);
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
             if unit.steps(x, y, me^.x, me^.y) > most or not path.can_reach(ptrof(r), x, y) or chase.used(us, x, y, u) then continue;
             sint far = danger(us, m, u, x, y);
             if far < now then continue;
-            sint worth = refuge(m, x, y, far);
+            sint worth = refuge(us, m, u, x, y, far);
             if fights {
                 # -- it goes on shooting, and stays in its area and with its group
-                if far > rules.RANGE or unit.steps(x, y, me^.post.x, me^.post.y) > most or cover.breaks(us, gs, u, x, y) then continue;
+                if not useful(us, m, u, x, y) or unit.steps(x, y, me^.post.x, me^.post.y) > most or cover.breaks(us, gs, u, x, y) then continue;
                 worth = cover.points(m, x, y);
             }
             if worth < most_worth then continue;
@@ -135,7 +155,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
             best = {x, y};
         }
     }
-    if not fights and me^.left < me^.move and danger(us, m, u, best.x, best.y) <= rules.RANGE then me^.later = true;
+    if not fights and me^.left < me^.move and exposed(us, m, u, best.x, best.y) then me^.later = true;
     return path.shortest(ptrof(r), m, best.x, best.y);
 }
 
@@ -304,4 +324,20 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     map.Cell end = path.last(ptrof(p));
     assert(end.x == 8 and end.y == 5);
+}
+
+# test "what is out of range depends on the weapon of the enemy" in "weapon" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].left = 1;
+    way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(not us.all[0].later);    # -- 3 tiles away is enough
+    us.all[1].weapon = {2, 5, 50};
+    way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(us.all[0].later);
 }
