@@ -39,6 +39,10 @@ sint LOSING    as 30;         # -- a unit with this much health or less is losin
 sint FALL_BACK as 3;          # -- how far it retreats
 sint WITHDRAW  as 2;          # -- fighting to the end: how far from its position it goes for cover
 
+# -- guarding, in tiles from what is guarded
+sint GUARD_NEAR as 2;         # -- how far away the guard may be
+sint GUARD_SEES as 4;         # -- an enemy this near is attacked
+
 # -- hiding
 sint SEEN_FROM  as 1;         # -- a hidden unit is seen from this many tiles away
 sint GIVEN_AWAY as 1;         # -- rounds a unit that has shot stays visible after that round
@@ -52,7 +56,7 @@ sint GROUP_APART as 2;        # -- tiles between a member and the next
 
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }

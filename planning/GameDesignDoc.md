@@ -76,7 +76,7 @@ no split into passive and active commands. **(Decided)**
 | Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built |
 | Move | follows the drawn path | on arrival, then Hold | built |
 | Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
-| Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost | planned |
+| Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost, then Hold | in review |
 | Patrol | walks a route back and forth | when cancelled | planned |
 | Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
 
@@ -87,6 +87,14 @@ How Target works **(Decided)**:
 - It moves no more than its movement in a round and carries on in the next one.
 - It attacks its target whatever its shooting command. Other enemies only under that command.
 - Right click or Hold takes the target back. A new order replaces it.
+
+How Guard works **(To test)**:
+- Select a unit, press T, and click a unit of yours or a tile, at any distance. The whole group guards it.
+- It stays within 2 tiles, and follows a unit that moves.
+- When an enemy it sees comes within 4 tiles of what it guards, it goes to where it can shoot at that
+  enemy, but still not further than 2 tiles from what it guards. It attacks whatever its shooting
+  command.
+- Losing and falling back ends it. When what it guards is destroyed, it says so and holds.
 
 ### When do I shoot?
 

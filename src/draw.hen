@@ -11,6 +11,7 @@
 # import module "./group" as group;
 # import module "./menu" as menu;
 # import module "./cover" as cover;
+# import module "./guard" as guard;
 
 sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
@@ -286,6 +287,7 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         menu.Action act = n^.items[i].act;
         if act == menu.Action.MOVE   { text(ren, x, y, 2.0, @(.direct) ptrof("Move" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("M" 0)); }
         if act == menu.Action.HOLD   { text(ren, x, y, 2.0, @(.direct) ptrof("Hold" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("H" 0)); }
+        if act == menu.Action.GUARD  { text(ren, x, y, 2.0, @(.direct) ptrof("Guard..." 0));          text(ren, key, y, 2.0, @(.direct) ptrof("T" 0)); }
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
         if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
         if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
@@ -386,7 +388,7 @@ proc draw_fire as (^sdl.Renderer ren, r032 x, r032 y, r032 size, unit.Fire f) {
 # -- Crosshairs too on an enemy under the cursor that a click would target
 proc draw_targets as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
     sint under = unit.unit_at(us, hover.x, hover.y);
-    if o^.active and not o^.given and under != unit.NOBODY {
+    if o^.active and not o^.given and not o^.choosing and under != unit.NOBODY {
         if us^.all[under].side != o^.side and sight.sees(us, m, o^.side, under) then crosshairs(ren, round.spot(us, under), v);
     }
     for 0..<us^.count -> sint i {
@@ -395,15 +397,47 @@ proc draw_targets as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orde
         round.Spot b = round.spot(us, us^.all[i].chase);
         if not sight.sees(us, m, us^.all[i].side, us^.all[i].chase) then b = {us^.all[i].seen.x, us^.all[i].seen.y};
         crosshairs(ren, b, v);
-        r032 dots = 4.0 * (sdl.fabsf(b.x - a.x) + sdl.fabsf(b.y - a.y));
-        r032 k = 1.0;
-        loop k < dots {
-            r032 x = v.x + (a.x + (b.x - a.x) * k / dots + 0.5) * v.tile;
-            r032 y = v.y + (a.y + (b.y - a.y) * k / dots + 0.5) * v.tile;
-            sdl.FRect dot = {x - 3.0, y - 3.0, 6.0, 6.0};
-            sdl.RenderFillRect(ren, ptrof(dot));
-            k += 1.0;
+        dots(ren, a, b, v);
+    }
+}
+
+# -- a dotted line between two places, in the colour set before
+proc dots as (^sdl.Renderer ren, round.Spot a, round.Spot b, view.View v) {
+    r032 count = 4.0 * (sdl.fabsf(b.x - a.x) + sdl.fabsf(b.y - a.y));
+    r032 k = 1.0;
+    loop k < count {
+        r032 x = v.x + (a.x + (b.x - a.x) * k / count + 0.5) * v.tile;
+        r032 y = v.y + (a.y + (b.y - a.y) * k / count + 0.5) * v.tile;
+        sdl.FRect dot = {x - 3.0, y - 3.0, 6.0, 6.0};
+        sdl.RenderFillRect(ren, ptrof(dot));
+        k += 1.0;
+    }
+}
+
+# -- the tiles a guard of c stays on
+proc draw_area as (^sdl.Renderer ren, ^map.Map m, map.Cell c, view.View v) {
+    sdl.SetRenderDrawColor(ren, 255, 225, 90, 110);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if unit.steps(x, y, c.x, c.y) > rules.GUARD_NEAR then continue;
+            sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
+            sdl.RenderFillRect(ren, ptrof(t));
         }
+    }
+}
+
+# -- what is guarded: the area under the cursor while choosing, that of the selected
+# -- unit, and a yellow dotted line from each of our guards
+proc draw_guards as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
+    if o^.active and o^.choosing { draw_area(ren, m, hover, v); }
+    else if o^.active and us^.all[o^.selected].guards { draw_area(ren, m, guard.centre(us, o^.selected), v); }
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if not u^.guards or u^.side != o^.side then continue;
+        round.Spot to = {u^.place.x, u^.place.y};
+        if u^.ward != unit.NOBODY then to = round.spot(us, u^.ward);
+        sdl.SetRenderDrawColor(ren, 255, 225, 90, 255);
+        dots(ren, round.spot(us, i), to, v);
     }
 }
 
@@ -459,14 +493,15 @@ proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, si
 # -- the map and what is on it
 proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
     draw_map(ren, m, v, hover);
-    if o^.active and not o^.given then draw_reach(ren, m, us, o, gs, v);
+    if o^.active and not o^.given and not o^.choosing then draw_reach(ren, m, us, o, gs, v);
+    draw_guards(ren, m, us, o, v, hover);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
         if not sight.sees(us, m, o^.side, i) then continue;
         if o^.active and (i == o^.selected or group.together(gs, i, o^.selected)) then continue;
         draw_route(ren, ptrof(us^.all[i].route), round.spot(us, i), v, {1.0, 0.86, 0.62, 1.0});
     }
-    if o^.active {
+    if o^.active and not o^.choosing {
         for 0..<o^.plan.count -> sint i {
             sint u = o^.plan.who[i];
             if u == o^.selected then continue;

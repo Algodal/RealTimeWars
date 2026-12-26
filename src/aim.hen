@@ -4,6 +4,7 @@
 # import module "./unit" as unit;
 # import module "./sight" as sight;
 # import module "./group" as group;
+# import module "./guard" as guard;
 
 sint NEVER as 9999;    # -- shots, for a target that cannot be hurt
 
@@ -21,13 +22,13 @@ proc can_hit as (^unit.Units us, ^map.Map m, sint u, sint foe) bool {
     return unit.hits(us, u, unit.apart(us, u, foe)) and sight.sees(us, m, us^.all[u].side, foe);
 }
 
-# -- and its command allows it. Under return fire that is an enemy next to it, or one
-# -- that has attacked a member of its group. now: those that attack at this moment;
+# -- and its command allows it. Under return fire that is an enemy next to it, one near
+# -- what it guards, or one that has attacked a member of its group. now: those that attack at this moment;
 # -- they do not count yet, or it would matter who comes first in the list
 proc may_attack as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) bool {
     ^unit.Unit me = ptrof(us^.all[u]);
     if me^.slips or not can_hit(us, m, u, foe) then return false;
-    if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR then return true;
+    if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR or guard.threatens(us, u, foe) then return true;
     sint victim = us^.all[foe].target;
     return victim != unit.NOBODY and not now^[foe] and group.together(gs, u, victim);
 }
@@ -265,4 +266,22 @@ proc reply as (^unit.Units us, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) s
     assert(reply(ptrof(us), ptrof(m), 0, ptrof(now)) == 1);
     us.all[2].health = 40;
     assert(reply(ptrof(us), ptrof(m), 0, ptrof(now)) == 2);
+}
+
+# test "a guard attacks who comes near what it guards, also under return fire" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == unit.NOBODY);
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 2);
+    us.all[1].x = 2;    # -- now the enemy is 5 tiles from it
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == unit.NOBODY);
 }
