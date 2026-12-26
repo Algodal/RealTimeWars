@@ -1,10 +1,8 @@
 # -- Shooting: when a unit shoots, and at whom. Nobody is hurt yet. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./unit" as unit;
 # import module "./group" as group;
-
-sint RANGE as 2;    # -- how far a unit shoots, in tiles as walked
-sint CLOSE as 1;    # -- how near an ambush lets the enemy come
 
 # -- a group is one unit: all its members shoot by the same command
 proc choose as (^unit.Units us, ^group.Groups gs, sint u, unit.Fire f) {
@@ -33,8 +31,8 @@ proc steps as (sint ax, sint ay, sint bx, sint by) sint {
 
 # -- from how far a unit attacks
 proc reach_of as (^unit.Units us, sint u) sint {
-    if us^.all[u].fire == unit.Fire.AMBUSH then return CLOSE;
-    return RANGE;
+    if us^.all[u].fire == unit.Fire.AMBUSH then return rules.AMBUSH_RANGE;
+    return rules.RANGE;
 }
 
 # -- the enemy a unit attacks now, or NOBODY: the one it was told to target when that
@@ -58,13 +56,14 @@ proc closest as (^unit.Units us, sint u, sint far) sint {
 
 proc say as (^unit.Unit u, unit.Says what) {
     u^.says = what;
-    u^.alert = unit.ALERT;
+    u^.alert = rules.ALERT;
 }
 
 # -- everybody who wants to attack does, moving or not; then those attacked shoot
 # -- back, whatever their command. All at the same moment: who comes first in the
-# -- list makes no difference
-proc shoot as (^unit.Units us) {
+# -- list makes no difference. True when there was a shot
+proc shoot as (^unit.Units us) bool {
+    bool any = false;
     [unit.MAX_UNITS bool] now;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
@@ -72,18 +71,21 @@ proc shoot as (^unit.Units us) {
         u^.target = choice(us, i);
         if u^.target == unit.NOBODY then continue;
         now[i] = true;
+        any = true;
         if u^.fire == unit.Fire.AMBUSH { say(u, STRIKES); } else { say(u, FIRES); }
     }
     for 0..<us^.count -> sint i {
         if not now[i] then continue;
         ^unit.Unit t = ptrof(us^.all[us^.all[i].target]);
+        t^.attacked = true;
         if t^.answer != unit.NOBODY then continue;
         t^.answer = i;
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
+    return any;
 }
 
-# export { apart; steps; reach_of; RANGE; CLOSE; choose; begin; shoot; };
+# export { apart; steps; reach_of; choose; begin; shoot; };
 
 # test "return fire: nobody starts a fight" in "fire" {
     map.Map m;

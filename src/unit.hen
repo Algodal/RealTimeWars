@@ -1,13 +1,10 @@
 # -- The units on the map. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 
 sint MAX_UNITS as 64;
-sint MOVE as 3;       # -- infantry, as in Advance Wars
-sint TRUCK_MOVE as 6;
 sint NOBODY as -1;    # -- no unit
-
-r032 ALERT as 3.0;    # -- seconds an alert is shown
 
 type Side as enum { BLUE, RED };
 
@@ -26,10 +23,13 @@ type Unit as struct {
     r032 along;       # -- how far it is to the route's next tile, 0 to 1
     Side side;
     path.Kind kind;
+    map.Cell post;    # -- where its last order took it: on Hold it stays near
     Fire fire;
     sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
     # -- for the round being played
     sint left;        # -- the movement it has left
+    bool attacked;    # -- just now
+    bool covering;    # -- it is stepping to cover, not following an order
     sint target;      # -- the enemy it has attacked, or NOBODY
     sint answer;      # -- the enemy it has shot back at, or NOBODY
 };
@@ -44,8 +44,9 @@ type Units as struct {
 proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     if us^.count == MAX_UNITS or not map.inside(m, x, y) then return NOBODY;
     if unit_at(us, x, y) != NOBODY then return NOBODY;
-    us^.all[us^.count] = {x, y, MOVE, path.start(x, y)};
+    us^.all[us^.count] = {x, y, rules.INFANTRY_MOVE, path.start(x, y)};
     us^.all[us^.count].chase = NOBODY;
+    us^.all[us^.count].post = {x, y};
     us^.all[us^.count].target = NOBODY;
     us^.all[us^.count].answer = NOBODY;
     us^.count += 1;
@@ -55,7 +56,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
 # -- make it another kind of unit, with the movement of that kind
 proc become as (^Unit u, path.Kind k) {
     u^.kind = k;
-    u^.move = k == path.Kind.TRUCK ? TRUCK_MOVE : MOVE;
+    u^.move = k == path.Kind.TRUCK ? rules.TRUCK_MOVE : rules.INFANTRY_MOVE;
 }
 
 # -- the unit on a tile, or NOBODY
@@ -73,7 +74,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { ALERT; Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { Side; Fire; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

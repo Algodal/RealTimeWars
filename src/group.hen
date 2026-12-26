@@ -1,16 +1,15 @@
 # -- Groups of units: who is in which, and who leads. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
 
 sint MAX_GROUPS  as unit.MAX_UNITS;    # -- every unit could have its own
-sint MAX_MEMBERS as 6;
-sint MAX_APART   as 2;                 # -- in tiles walked: how near a unit must be to a member to join
 sint NONE        as -1;                # -- no group
 
 type Group as struct {
     sint count;                    # -- 0: this group is not in use
-    [MAX_MEMBERS sint] members;    # -- units, in the order they joined; the leader is first
+    [rules.GROUP_MOST sint] members;    # -- units, in the order they joined; the leader is first
 };
 
 type Groups as struct {
@@ -88,12 +87,12 @@ proc taken as (^Groups gs, ^unit.Units us, sint x, sint y, sint u) bool {
 proc near as (map.Cell a, map.Cell b) bool {
     sint dx = a.x - b.x;
     sint dy = a.y - b.y;
-    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= MAX_APART;
+    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= rules.GROUP_APART;
 }
 
 # -- which members, standing on these tiles, are cut off: no chain of near members
 # -- links them to the leader, the first
-proc cut_off as (^[MAX_MEMBERS map.Cell] tiles, sint count, ^[MAX_MEMBERS bool] out) {
+proc cut_off as (^[rules.GROUP_MOST map.Cell] tiles, sint count, ^[rules.GROUP_MOST bool] out) {
     for 0..<count -> sint i { out^[i] = i > 0; }
     bool more = true;
     loop more {
@@ -109,7 +108,7 @@ proc cut_off as (^[MAX_MEMBERS map.Cell] tiles, sint count, ^[MAX_MEMBERS bool] 
 # -- in no group yet, with room in this one, and near one of its members
 proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if group_of(gs, u) != NONE then return false;
-    if gs^.all[g].count == 0 or gs^.all[g].count == MAX_MEMBERS then return false;
+    if gs^.all[g].count == 0 or gs^.all[g].count == rules.GROUP_MOST then return false;
     if us^.all[gs^.all[g].members[0]].side != us^.all[u].side then return false;
     for 0..<gs^.all[g].count -> sint i {
         sint m = gs^.all[g].members[i];
@@ -150,9 +149,9 @@ proc leave as (^Groups gs, sint u) bool {
 # -- the members cut off from the leader leave, with an alert, and are lost
 proc separate as (^Groups gs, ^unit.Units us, sint g) {
     sint count = gs^.all[g].count;
-    [MAX_MEMBERS sint] who = gs^.all[g].members;
-    [MAX_MEMBERS map.Cell] tiles;
-    [MAX_MEMBERS bool] out;
+    [rules.GROUP_MOST sint] who = gs^.all[g].members;
+    [rules.GROUP_MOST map.Cell] tiles;
+    [rules.GROUP_MOST bool] out;
     for 0..<count -> sint i { tiles[i] = {us^.all[who[i]].x, us^.all[who[i]].y}; }
     cut_off(ptrof(tiles), count, ptrof(out));
     for 0..<count -> sint i {
@@ -160,7 +159,7 @@ proc separate as (^Groups gs, ^unit.Units us, sint g) {
         leave(gs, who[i]);
         gs^.lost[who[i]] = true;
         gs^.from[who[i]] = g;
-        us^.all[who[i]].alert = unit.ALERT;
+        us^.all[who[i]].alert = rules.ALERT;
         us^.all[who[i]].says = unit.Says.LEFT;
     }
 }
@@ -177,7 +176,7 @@ proc settle as (^Groups gs, ^unit.Units us) {
         for 0..<us^.count -> sint u {
             sint g = lost_from(gs, u);
             if g == NONE or not join(gs, us, g, u) then continue;
-            us^.all[u].alert = unit.ALERT;
+            us^.all[u].alert = rules.ALERT;
             us^.all[u].says = unit.Says.BACK;
             more = true;
         }
@@ -198,7 +197,7 @@ proc lead as (^Groups gs, sint u) bool {
     return true;
 }
 
-# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; MAX_MEMBERS; MAX_APART; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
+# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
 
 # test "a unit starts in no group and can make one of its own" in "group" {
     map.Map m;
@@ -272,7 +271,7 @@ proc lead as (^Groups gs, sint u) bool {
     create(ptrof(gs), 0);
     for 1..<6 -> sint i { assert(join(ptrof(gs), ptrof(us), 0, i)); }
     assert(not join(ptrof(gs), ptrof(us), 0, 6));
-    assert(gs.all[0].count == MAX_MEMBERS);
+    assert(gs.all[0].count == rules.GROUP_MOST);
 }
 
 # test "nobody joins a group that does not exist" in "group" {

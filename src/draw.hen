@@ -1,5 +1,6 @@
 # -- All drawing. It reads the game and never changes it.
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./view" as view;
 # import module "./path" as path;
@@ -8,6 +9,7 @@
 # import module "./round" as round;
 # import module "./group" as group;
 # import module "./menu" as menu;
+# import module "./cover" as cover;
 
 sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
@@ -192,7 +194,7 @@ proc draw_ground as (^sdl.Renderer ren, ^map.Map m, map.Cell c) {
     map.Tile t = map.tile_at(m, c.x, c.y);
     if t == map.Tile.NONE then return;
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
-    sdl.FRect back = {24.0, 972.0, 470.0, 84.0};
+    sdl.FRect back = {24.0, 972.0, 530.0, 84.0};
     sdl.RenderFillRect(ren, ptrof(back));
     sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
     if t == map.Tile.PLAIN    then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Plains" 0));
@@ -203,8 +205,8 @@ proc draw_ground as (^sdl.Renderer ren, ^map.Map m, map.Cell c) {
     sint foot = path.cost(m, INFANTRY, c.x, c.y);
     sint wheels = path.cost(m, TRUCK, c.x, c.y);
     sdl.SetRenderScale(ren, 2.0, 2.0);
-    if wheels == path.CANNOT { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck no" 0), foot); }
-    else { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck %d" 0), foot, wheels); }
+    if wheels == path.CANNOT { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Cover %d   Infantry %d   Truck no" 0), cover.points(m, c.x, c.y), foot); }
+    else { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Cover %d   Infantry %d   Truck %d" 0), cover.points(m, c.x, c.y), foot, wheels); }
     sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
@@ -376,6 +378,15 @@ proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, si
         sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + d, v.y + (a.y + 0.5) * v.tile + d,
                        v.x + (b.x + 0.5) * v.tile + d, v.y + (b.y + 0.5) * v.tile + d);
     }
+    # -- the shot itself flies along the line, then flashes where it hits
+    r032 flown = (rules.ALERT - us^.all[from].alert) / rules.SHOT_TIME;
+    if flown < 0.0 or flown > 1.0 then return;
+    r032 way = flown / 0.6;
+    r032 size = v.tile * 0.09;
+    if way > 1.0 { way = 1.0; size = v.tile * 0.24; }
+    r032 x = v.x + (a.x + (b.x - a.x) * way + 0.5) * v.tile + aside;
+    r032 y = v.y + (a.y + (b.y - a.y) * way + 0.5) * v.tile + aside;
+    circle(ren, x, y, size, {1.0, 0.95, 0.35, 1.0});
 }
 
 # -- the map and what is on it
@@ -403,8 +414,8 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
         }
     }
     draw_targets(ren, us, o, v, hover);
-    draw_shots(ren, us, v);
     draw_units(ren, us, o, gs, v);
+    draw_shots(ren, us, v);
     draw_alerts(ren, us, o, v);
 }
 

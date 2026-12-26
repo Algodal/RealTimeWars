@@ -1,0 +1,182 @@
+# -- Taking cover: a unit on Hold that is attacked steps to a better tile. No SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./fire" as fire;
+# import module "./group" as group;
+# import module "./chase" as chase;
+
+# -- how much a tile protects, in points
+proc points as (^map.Map m, sint x, sint y) sint {
+    return rules.ground[sint(map.tile_at(m, x, y))].cover;
+}
+
+# -- the group would fall apart if this member stood on x, y
+proc breaks as (^unit.Units us, ^group.Groups gs, sint u, sint x, sint y) bool {
+    sint g = group.group_of(gs, u);
+    if g == group.NONE then return false;
+    [rules.GROUP_MOST map.Cell] ends;
+    [rules.GROUP_MOST bool] out;
+    sint count = gs^.all[g].count;
+    for 0..<count -> sint i {
+        sint member = gs^.all[g].members[i];
+        ends[i] = path.last(ptrof(us^.all[member].route));
+        if member == u then ends[i] = {x, y};
+    }
+    group.cut_off(ptrof(ends), count, ptrof(out));
+    for 0..<count -> sint i {
+        if out[i] then return true;
+    }
+    return false;
+}
+
+# -- the best tile next to a unit, or its own when none is better. It stays near its
+# -- post, and pays for the step like for any other
+proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    map.Cell found = {me^.x, me^.y};
+    for 0..<4 -> sint k {
+        sint x = me^.x + (k == 0 ? 1 : 0) - (k == 1 ? 1 : 0);
+        sint y = me^.y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
+        if path.cost(m, me^.kind, x, y) > me^.left or points(m, x, y) <= points(m, found.x, found.y) then continue;
+        if fire.steps(x, y, me^.post.x, me^.post.y) > rules.COVER_STEP then continue;
+        if chase.used(us, x, y, u) or breaks(us, gs, u, x, y) then continue;
+        found = {x, y};
+    }
+    return found;
+}
+
+# -- those attacked just now step to cover, if they are on Hold. True when one does
+proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
+    bool any = false;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if not u^.attacked then continue;
+        u^.attacked = false;
+        if u^.route.count > 1 or u^.chase != unit.NOBODY then continue;    # -- it has an order
+        map.Cell to = best(us, gs, m, i);
+        if to.x == u^.x and to.y == u^.y then continue;
+        u^.route = path.start(u^.x, u^.y);
+        u^.route.cells[1] = to;
+        u^.route.count = 2;
+        u^.covering = true;
+        any = true;
+    }
+    return any;
+}
+
+# export { points; take; };
+
+# test "it steps to the best tile next to it" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 5, 6, 1, 1, map.Tile.MOUNTAIN);
+    map.fill(ptrof(m), 4, 5, 1, 1, map.Tile.MARSH);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    us.all[0].attacked = true;
+    assert(take(ptrof(us), ptrof(gs), ptrof(m)));
+    map.Cell end = path.last(ptrof(us.all[0].route));
+    assert(end.x == 5 and end.y == 6);
+    assert(not us.all[0].attacked);
+}
+
+# test "a truck takes the forest, as it cannot enter the mountain" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 5, 6, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    us.all[0].left = us.all[0].move;
+    us.all[0].attacked = true;
+    assert(take(ptrof(us), ptrof(gs), ptrof(m)));
+    map.Cell end = path.last(ptrof(us.all[0].route));
+    assert(end.x == 6 and end.y == 5);
+}
+
+# test "it stays when nothing near is better, or when nobody attacks it" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 5, 6, 1, 1, map.Tile.MARSH);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+    map.fill(ptrof(m), 5, 5, 1, 1, map.Tile.FOREST);
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+}
+
+# test "it needs the movement for the step" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    us.all[0].left = us.all[0].move;
+    us.all[0].left = 2;
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+}
+
+# test "it does not step onto another unit" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].left = us.all[1].move;
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+}
+
+# test "one that has a target goes after it instead" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].left = us.all[1].move;
+    us.all[0].chase = 1;
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+}
+
+# test "it does not step away from its group" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].left = us.all[1].move;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[0].attacked = true;
+    assert(not take(ptrof(us), ptrof(gs), ptrof(m)) and us.all[0].route.count == 1);
+    group.leave(ptrof(gs), 1);
+    us.all[0].attacked = true;
+    assert(take(ptrof(us), ptrof(gs), ptrof(m)));
+    map.Cell end = path.last(ptrof(us.all[0].route));
+    assert(end.x == 6 and end.y == 5);
+}
