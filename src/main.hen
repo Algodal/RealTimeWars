@@ -60,12 +60,13 @@ proc start as () {
     map.fill(ptrof(field), 14, 8, 2, 2, FOREST);
     map.fill(ptrof(field), 10, 13, 2, 3, FOREST);
     map.fill(ptrof(field), 21, 8, 3, 2, FOREST);
+    map.fill(ptrof(field), 17, 8, 1, 2, FOREST);
     map.fill(ptrof(field), 17, 6, 3, 2, MOUNTAIN);
     map.fill(ptrof(field), 11, 6, 1, 3, MOUNTAIN);
     map.fill(ptrof(field), 14, 13, 4, 2, MARSH);
     place(12, 10, BLUE, INFANTRY);
     place(12, 11, BLUE, TRUCK);
-    place(16, 9, RED, INFANTRY);    # -- with a forest next to it
+    place(16, 9, RED, INFANTRY);    # -- with a forest on both sides
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
@@ -154,7 +155,6 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_H then shortcut(HOLD);
         if k == sdl.SDLK_1 then choose(RETURN);
         if k == sdl.SDLK_2 then choose(ON_SIGHT);
-        if k == sdl.SDLK_3 then choose(AMBUSH);
         # -- for testing, while no enemy thinks for itself: command the other side
         if k == sdl.SDLK_F2 {
             popup.open = false;

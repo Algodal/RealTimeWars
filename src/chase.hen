@@ -1,9 +1,9 @@
 # -- Chasing the enemy a unit was told to target. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
 # import module "./sight" as sight;
-# import module "./fire" as fire;
 
 # -- another unit stands there or is going there
 proc used as (^unit.Units us, sint x, sint y, sint but) bool {
@@ -26,7 +26,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     sint range = 0;
     if sight.sees(us, m, me^.side, me^.chase) {
         foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
-        range = fire.reach_of(us, u);
+        range = rules.RANGE;
     }
     if unit.steps(me^.x, me^.y, foe.x, foe.y) <= range and not used(us, me^.x, me^.y, u) then return stay;
 
@@ -107,7 +107,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     assert(p.count == 3 and unit.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 2);
 }
 
-# test "in range it stays where it is, but an ambush goes up close" in "way" {
+# test "in range it stays where it is" in "way" {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
@@ -118,9 +118,6 @@ proc blocked as (^unit.Units us, sint u) bool {
     us.all[0].left = 3;
     path.Path p = way(ptrof(us), ptrof(m), 0);
     assert(p.count == 1);
-    us.all[0].fire = unit.Fire.AMBUSH;
-    p = way(ptrof(us), ptrof(m), 0);
-    assert(p.count == 2 and unit.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 1);
 }
 
 # test "it does not stop on a tile that another unit is on or going to" in "way" {

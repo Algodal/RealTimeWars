@@ -24,7 +24,7 @@ r032 PACE          as 1.0;    # -- seconds a unit takes to use up its movement
 # -- shooting, in tiles
 sint RANGE        as 2;
 r032 SHOT_TIME    as 0.6;     # -- seconds a shot flies; the round waits for it
-sint AMBUSH_RANGE as 1;       # -- how close an ambush lets the enemy come
+sint NEAR         as 1;       # -- under return fire: an enemy this near is attacked
 
 # -- hiding
 sint SEEN_FROM  as 1;         # -- a hidden unit is seen from this many tiles away
@@ -39,7 +39,7 @@ sint GROUP_APART as 2;        # -- tiles between a member and the next
 
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; RANGE; AMBUSH_RANGE; SHOT_TIME; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; RANGE; NEAR; SHOT_TIME; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }

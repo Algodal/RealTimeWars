@@ -248,7 +248,6 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
             if us^.all[n^.unit].fire == f then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
             if f == unit.Fire.RETURN   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Return fire" 0));    text(ren, key, y, 2.0, @(.direct) ptrof("1" 0)); }
             if f == unit.Fire.ON_SIGHT { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Shoot on sight" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("2" 0)); }
-            if f == unit.Fire.AMBUSH   { text(ren, x + 28.0, y, 2.0, @(.direct) ptrof("Ambush" 0));         text(ren, key, y, 2.0, @(.direct) ptrof("3" 0)); }
         }
         if act == menu.Action.FORGET {
             text(ren, x, y, 2.0, @(.direct) ptrof("Remove joining" 0));
@@ -322,7 +321,6 @@ proc draw_fire as (^sdl.Renderer ren, r032 x, r032 y, r032 size, unit.Fire f) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 255);
     if f == unit.Fire.RETURN   then word(ren, x, y, size, 6, @(.direct) ptrof("return" 0));
     if f == unit.Fire.ON_SIGHT then word(ren, x, y, size, 8, @(.direct) ptrof("on sight" 0));
-    if f == unit.Fire.AMBUSH   then word(ren, x, y, size, 6, @(.direct) ptrof("ambush" 0));
 }
 
 # -- a thin red line of dots from a unit to its target, and crosshairs on the target.

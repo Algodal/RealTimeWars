@@ -560,11 +560,11 @@ proc lead as (^Groups gs, sint u) bool {
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
     for 1..<4 -> sint x { unit.add(ptrof(us), ptrof(m), x, 1); }
-    us.all[0].fire = unit.Fire.AMBUSH;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].side = unit.Side.RED;
     Groups gs;
     create(ptrof(gs), 0);
     assert(not join(ptrof(gs), ptrof(us), 0, 1));
     assert(join(ptrof(gs), ptrof(us), 0, 2));
-    assert(us.all[2].fire == unit.Fire.AMBUSH);
+    assert(us.all[2].fire == unit.Fire.ON_SIGHT);
 }
