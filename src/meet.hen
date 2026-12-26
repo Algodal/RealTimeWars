@@ -1,0 +1,102 @@
+# -- Enemies in each other's way. They pass each other, but not when they run head-on
+# -- into one another or want to end on one tile. Rules only, no SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./group" as group;
+# import module "./chase" as chase;
+
+# -- an enemy is on the last tile of its route, or gets there first. When both would
+# -- get there at the same time neither does
+proc end_lost as (^unit.Units us, sint u) bool {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    map.Cell end = path.last(ptrof(me^.route));
+    r032 mine = me^.route.count - me^.along;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.side == me^.side or it^.gone then continue;
+        map.Cell its = path.last(ptrof(it^.route));
+        if its.x == end.x and its.y == end.y and it^.route.count - it^.along <= mine then return true;
+    }
+    return false;
+}
+
+# -- the enemy it is about to run into, or NOBODY: one that comes the opposite way,
+# -- from the next tile or from the one behind that
+proc head_on as (^unit.Units us, sint u) sint {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    map.Cell next = me^.route.cells[1];
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.side == me^.side or it^.health <= 0 or it^.route.count < 2 then continue;
+        map.Cell its = it^.route.cells[1];
+        bool swap = it^.x == next.x and it^.y == next.y and its.x == me^.x and its.y == me^.y;
+        bool meet = its.x == next.x and its.y == next.y and it^.x - next.x == next.x - me^.x and it^.y - next.y == next.y - me^.y;
+        if swap or meet then return i;
+    }
+    return unit.NOBODY;
+}
+
+# -- the way round that enemy to the end of the route, with the movement it has left:
+# -- on its right side if possible, so that two who meet do not dodge the same way.
+# -- Out of reach, it gets as close as it can; if that is no closer, it stays
+proc detour as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    map.Cell end = path.last(ptrof(me^.route));
+    map.Cell next = me^.route.cells[1];
+    sint dx = next.x - me^.x;
+    sint dy = next.y - me^.y;
+    path.Kind kind = group.travels(gs, us, u);
+    path.Path shut;    # -- the tiles it may not use
+    shut.cells[0] = next;
+    shut.cells[1] = {us^.all[foe].x, us^.all[foe].y};
+    shut.count = 3;
+    path.Reach far;    # -- how far every tile is from the end
+    path.explore(ptrof(far), m, kind, end.x, end.y, path.CANNOT - 1);
+    path.Path best = path.start(me^.x, me^.y);
+    sint least = far.spent[me^.y][me^.x];
+    for 0..<2 -> sint k {
+        sint left = k == 0 ? 1 : -1;    # -- first without its left side, then without its right
+        shut.cells[2] = {me^.x + dy * left, me^.y - dx * left};
+        path.Reach r;
+        path.explore_past(ptrof(r), m, kind, me^.x, me^.y, me^.left, ptrof(shut));
+        map.Cell to = {me^.x, me^.y};
+        for 0..<m^.rows -> sint y {
+            for 0..<m^.cols -> sint x {
+                if not path.can_reach(ptrof(r), x, y) or chase.used(us, x, y, u) then continue;
+                if far.spent[y][x] > least then continue;
+                if far.spent[y][x] == least and (path.last(ptrof(best)).x != to.x or path.last(ptrof(best)).y != to.y or r.spent[y][x] >= r.spent[to.y][to.x]) then continue;
+                least = far.spent[y][x];
+                to = {x, y};
+                best = path.shortest(ptrof(r), m, x, y);
+            }
+        }
+    }
+    return best;
+}
+
+# -- everybody on a tile and about to step looks who is in the way. First all look,
+# -- then all give way: who comes first in the list makes no difference
+proc give_way as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    [unit.MAX_UNITS bool] short;
+    [unit.MAX_UNITS sint] against;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        against[i] = unit.NOBODY;
+        if u^.health <= 0 or u^.along > 0.0 or u^.route.count < 2 then continue;
+        # -- a chase or a guard chooses a free tile by itself
+        if u^.route.count == 2 and u^.chase == unit.NOBODY and not u^.guards then short[i] = end_lost(us, i);
+        if not short[i] then against[i] = head_on(us, i);
+    }
+    for 0..<us^.count -> sint i {
+        if not short[i] and against[i] == unit.NOBODY then continue;
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if short[i] { u^.route = path.start(u^.x, u^.y); } else { u^.route = detour(us, gs, m, i, against[i]); }
+        if u^.route.count > 1 then continue;
+        u^.stopped = true;
+        if chase.used(us, u^.x, u^.y, i) then u^.route = chase.aside(us, m, i);
+    }
+}
+
+# export { give_way; };

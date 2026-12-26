@@ -50,6 +50,7 @@ type Unit as struct {
     bool breaks;      # -- it breaks off the fight as soon as it is on a tile
     bool broke;       # -- it has done so. Once a round
     bool later;       # -- too little movement left to get away: it goes on in the next round
+    bool stopped;     # -- just now, by an enemy in its way
     bool covering;    # -- it is stepping to cover, not following an order
     sint target;      # -- the enemy it has attacked, or NOBODY
     sint answer;      # -- the enemy it has shot back at, or NOBODY
