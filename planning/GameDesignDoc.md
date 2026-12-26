@@ -130,9 +130,9 @@ choice. **(Planned, with battles)**
 - No luck and no accuracy: every shot hits. **(Decided)**
 - Shots are exchanged: the attackers shoot, the target shoots back at one of them, and then all damage
   lands together. A unit gets its shot in before it is destroyed; the rest of its actions are lost.
-  Two units can destroy each other. **(To test)**
-- An ambush is the exception: the first strike lands before the enemy can shoot back. **(To test)**
-- A destroyed unit leaves the map and its group. A unit that chased it holds. **(To test)**
+  Two units can destroy each other. **(Decided)**
+- An ambush is the exception: the first strike lands before the enemy can shoot back. **(Decided)**
+- A destroyed unit leaves the map and its group. A unit that chased it holds. **(Decided)**
 - A damaged unit still shoots at full strength.
 - The expected damage can be shown before an order is given.
 
