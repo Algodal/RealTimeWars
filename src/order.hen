@@ -259,6 +259,13 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     if us^.all[u].route.count < 2 and goal == unit.Goal.NONE then return;
     o^.arrow = us^.all[u].route;
     make_plan(o, us, gs, m);
+    # -- to look at an order does not change it: every member keeps its own route
+    [rules.GROUP_MOST map.Cell] ends;
+    for 0..<o^.plan.count -> sint i {
+        o^.plan.routes[i] = us^.all[o^.plan.who[i]].route;
+        ends[i] = path.last(ptrof(o^.plan.routes[i]));
+    }
+    group.cut_off(ptrof(ends), o^.plan.count, ptrof(o^.plan.out));
     give(o, us);
     for 0..<o^.plan.count -> sint i {    # -- what they attack stays the same
         us^.all[o^.plan.who[i]].goal = goal;
@@ -327,8 +334,8 @@ proc hold as (^unit.Units us, ^group.Groups gs, sint u) {
     }
 }
 
-# -- the unit after the selected one, or before it when step is -1, that has no order yet.
-# -- For a group that is its leader. NOBODY when all have theirs
+# -- the unit after the selected one, or before it when step is -1, whatever
+# -- orders they have. For a group that is its leader. NOBODY when there is no other
 proc after as (^Orders o, ^unit.Units us, ^group.Groups gs, sint step) sint {
     sint k = o^.selected;
     for 0..<us^.count -> sint i {
@@ -336,12 +343,12 @@ proc after as (^Orders o, ^unit.Units us, ^group.Groups gs, sint step) sint {
         if k >= us^.count then k = 0;
         if k < 0 then k = us^.count - 1;
         ^unit.Unit u = ptrof(us^.all[k]);
-        if u^.side != o^.side or u^.health <= 0 or has_order(us, k) then continue;
+        if u^.side != o^.side or u^.health <= 0 then continue;
         if group.group_of(gs, k) != group.NONE and not group.is_leader(gs, k) then continue;
-        if o^.active and k != o^.selected and group.together(gs, k, o^.selected) then continue;
+        if o^.active and (k == o^.selected or group.together(gs, k, o^.selected)) then continue;
         return k;
     }
-    return o^.active and not has_order(us, o^.selected) ? o^.selected : unit.NOBODY;
+    return unit.NOBODY;
 }
 
 # -- hand the selection to another unit of the group. Not once a tile is pinned:
@@ -1421,7 +1428,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(not o.active and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 1);
 }
 
-# test "tab goes through the units without an order, both ways and round" in "tab" {
+# test "tab goes to every unit of ours, both ways and round, whatever its order" in "tab" {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
@@ -1431,16 +1438,33 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     us.all[2].side = unit.Side.RED;
     assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 0);
     pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    hold(ptrof(us), ptrof(gs), 1);
+    assert(has_order(ptrof(us), 0) and has_order(ptrof(us), 1) and not has_order(ptrof(us), 3));
     assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 1 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 3);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 2, 5);    # -- told to stay: that is an order
     pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
-    assert(has_order(ptrof(us), 0) and has_order(ptrof(us), 1));
-    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 3 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 3);
-    hold(ptrof(us), ptrof(gs), 3);
-    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == unit.NOBODY);
-    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));    # -- unit 1 has none again, and is the only one
-    assert(not has_order(ptrof(us), 1) and after(ptrof(o), ptrof(us), ptrof(gs), 1) == 1);
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 3 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 0);
+    assert(has_order(ptrof(us), 1) and us.all[0].route.count == 2);
+}
+
+# test "to select a member does not change what its group was told" in "tab" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 4, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 4);    # -- the mountain is in its way: it gets less far
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 5);
+    sint far = us.all[1].route.count;
+    sint near = us.all[0].route.count;
+    assert(far == 4 and near < far);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(us.all[1].route.count == far and us.all[0].route.count == near);
 }
 
 # test "for tab a group is one unit" in "tab" {

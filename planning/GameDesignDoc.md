@@ -113,8 +113,9 @@ How attacking after a move works **(Decided)**:
   out. **(Decided)**
 
 How Tab works **(To test)**:
-- Tab selects the next unit without an order, Shift and Tab the one before, and the map moves when that
-  unit is not on the screen. A group counts as one. When all have their orders nobody is selected.
+- Tab selects the next unit, Shift and Tab the one before, whether it has an order or not. It never gives
+  or changes an order. A group counts as one. **(Decided)**
+- The map moves when that unit is not on the screen.
 - A green tick marks every unit that has its order. To stay is an order too, and so is Hold. Chase and
   Guard last over the rounds; all others end with the round.
 

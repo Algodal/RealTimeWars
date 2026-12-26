@@ -162,13 +162,12 @@ proc open_menu as (map.Cell c, r032 px, r032 py) {
     menu.show_tile(ptrof(popup), c, u, can, px, py, SCREEN_W, SCREEN_H);
 }
 
-# -- select the next unit without an order and bring it onto the screen. When all have
-# -- theirs, nobody
+# -- select the next unit and bring it onto the screen. No order is given or changed
 proc select_next as (sint step) {
     popup.open = false;
     sint u = order.after(ptrof(orders), ptrof(units), ptrof(groups), step);
-    if u == unit.NOBODY { order.let_go(ptrof(orders)); return; }
-    if not orders.active or u != orders.selected then order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
+    if u == unit.NOBODY then return;
+    order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
     camera = view.reveal(camera, units.all[u].x, units.all[u].y, SCREEN_W, SCREEN_H);
     camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
 }

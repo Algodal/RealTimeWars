@@ -48,7 +48,7 @@ to the test list in `CMakeLists.txt`.
 | Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
 | F | choose what to attack from where the unit is, without moving |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
-| Tab, Shift + Tab | select the next unit without an order, or the one before. A group counts as one. A green tick marks those that have theirs |
+| Tab, Shift + Tab | select the next unit, or the one before. A group counts as one. No order is given or changed; a green tick marks units that have one |
 | Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
 | T, then left click | guard: a unit of yours, or a tile. Esc cancels |
