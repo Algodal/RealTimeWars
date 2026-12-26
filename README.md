@@ -42,11 +42,12 @@ to the test list in `CMakeLists.txt`.
 | Left click an enemy, with a unit selected | target it: chase and attack it, round after round |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the order is given when the movement runs out |
 | Right click while a unit is selected | undo: the order, then each fixed tile, then the selection |
-| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, and when it shoots |
+| Right click a unit, nothing selected | its menu: move, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, or Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
 | 1, 2 | when it shoots: return fire, shoot on sight |
+| 3, 4 | when it is losing: fall back, fight to the end |
 | F2 | command the other side (for testing, there is no enemy AI yet) |
 | Space | play the round: every unit carries out its order, and shoots by its command |
 | Left click an empty tile out of reach | let go of the unit |

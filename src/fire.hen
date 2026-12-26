@@ -68,6 +68,7 @@ proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
         ^unit.Unit u = ptrof(us^.all[i]);
         u^.health = u^.health > harms^[i] ? u^.health - harms^[i] : 0;
         u^.landing = rules.SHOT_TIME;
+        u^.hit = true;
         harms^[i] = 0;
         if u^.health > 0 then continue;
         for 0..<us^.count -> sint k {

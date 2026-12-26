@@ -124,6 +124,7 @@ proc can_join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
 proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     if not can_join(gs, us, g, u) then return false;
     us^.all[u].fire = us^.all[gs^.all[g].members[0]].fire;    # -- a group shoots by one command
+    us^.all[u].losing = us^.all[gs^.all[g].members[0]].losing;
     us^.all[u].chase = us^.all[gs^.all[g].members[0]].chase;  # -- and has one target
     us^.all[u].seen = us^.all[gs^.all[g].members[0]].seen;
     gs^.all[g].members[gs^.all[g].count] = u;

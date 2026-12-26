@@ -107,13 +107,20 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 
 ### When do I give up?
 
-Stays until changed. Arrives with battles, because losing needs health. **(Planned)**
+Stays until changed. A group has one answer, and a unit that joins takes it over. A unit is losing
+when its health is 30 or less. **(To test)**
 
 | | Fall back (default) | Fight to the end |
 |---|---|---|
-| Losing | retreats up to 3 tiles, to cover the enemy cannot see or reach if possible, shooting back | tactical withdrawal: up to 2 tiles, to better cover it can still shoot from |
-| Afterwards | stays hidden, alerts the player and waits | keeps fighting, never leaves the area |
-| No cover near | gets as far away as it can | stands and fights |
+| Losing | drops its order and retreats up to 3 tiles: out of range, as far as it can. Cover or a hiding place is worth stopping 1 tile earlier for | keeps its order. On Hold it goes up to 2 tiles, to better cover it can still shoot from |
+| Afterwards | alerts the player and holds there | keeps fighting, never leaves the area |
+| Nothing better near | gets as far away as it can | stands and fights |
+
+- It breaks off when it is hit, once a round, if an enemy it sees could reach it. **(To test)**
+- It uses the movement it has left. If that is too little to get out of range, it goes on in the next
+  round, unless it is given an order. **(To test)**
+- It never goes nearer to the enemy or past one. It leaves its group behind if it must. **(To test)**
+- Being outnumbered 2 to 1 may count as losing too. Left out until health alone is tried. **(Later)**
 
 ### Whom do I shoot? (Decided, automatic)
 
@@ -147,7 +154,7 @@ First numbers, to tune by playing:
 | Health | 100 |
 | Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
-| Losing | health 30 or less, or enemies in sight at least twice as strong as it and its friends near |
+| Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
 | Patrol route | up to 12 tiles |
 | Hunt area | 5 tiles around the chosen point |
@@ -333,7 +340,7 @@ The game loop comes first, as small as possible.
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
-| 12 | Battles, first part in review (health and damage): machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 12 | Battles, health and damage done, giving up in review: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
