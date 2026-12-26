@@ -32,6 +32,7 @@ type Unit as struct {
     r032 fell_x;      # -- where that was
     r032 fell_y;
     path.Kind kind;
+    rules.Weapon weapon;
     map.Cell post;    # -- where its last order took it: on Hold it stays near
     Fire fire;
     Losing losing;
@@ -40,6 +41,7 @@ type Unit as struct {
     sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
     sint left;        # -- the movement it has left
+    bool slips;       # -- on its first step from where the round began: no shots at it or from it
     bool attacked;    # -- just now
     bool hit;         # -- just now, by an attack or a shot back
     bool breaks;      # -- it breaks off the fight as soon as it is on a tile
@@ -66,6 +68,11 @@ proc apart as (^Units us, sint a, sint b) sint {
     return steps(us^.all[a].x, us^.all[a].y, us^.all[b].x, us^.all[b].y);
 }
 
+# -- a unit can shoot at something this many tiles away
+proc hits as (^Units us, sint u, sint away) bool {
+    return away >= us^.all[u].weapon.nearest and away <= us^.all[u].weapon.farthest;
+}
+
 # -- put a new unit on a tile. NOBODY if the tile is taken or outside the map,
 # -- or there is no room for more units
 proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
@@ -77,6 +84,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     us^.all[us^.count].health = rules.HEALTH;
     us^.all[us^.count].shown = rules.HEALTH;
     us^.all[us^.count].left = rules.INFANTRY_MOVE;
+    us^.all[us^.count].weapon = rules.machine_gun;
     us^.all[us^.count].target = NOBODY;
     us^.all[us^.count].answer = NOBODY;
     us^.count += 1;
@@ -105,7 +113,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { steps; apart; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; hits; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

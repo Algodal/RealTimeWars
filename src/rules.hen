@@ -21,14 +21,17 @@ sint INFANTRY_MOVE as 3;
 sint TRUCK_MOVE    as 6;
 r032 PACE          as 1.0;    # -- seconds a unit takes to use up its movement
 
-# -- shooting, in tiles
-sint RANGE        as 2;
+# -- weapons: from how near to how far they shoot, in tiles, and the damage of one shot
+# -- at a unit without cover. One that cannot shoot at what is close has nearest above 1
+type Weapon as struct { sint nearest, farthest, damage; };
+Weapon machine_gun = {0, 2, 40};
+
+# -- shooting
 r032 SHOT_TIME    as 0.6;     # -- seconds a shot flies; the round waits for it
 sint NEAR         as 1;       # -- under return fire: an enemy this near is attacked
 
 # -- health and damage
 sint HEALTH      as 100;
-sint DAMAGE      as 40;       # -- of one shot at a unit without cover
 sint COVER_SAVES as 10;       # -- percent less damage for every point of cover
 
 # -- giving up a fight, distances in tiles
@@ -49,7 +52,7 @@ sint GROUP_APART as 2;        # -- tiles between a member and the next
 
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; RANGE; NEAR; SHOT_TIME; HEALTH; DAMAGE; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }

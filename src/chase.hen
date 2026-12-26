@@ -1,5 +1,4 @@
 # -- Chasing the enemy a unit was told to target. Rules only, no SDL.
-# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
@@ -15,6 +14,12 @@ proc used as (^unit.Units us, sint x, sint y, sint but) bool {
     return false;
 }
 
+# -- the chase needs to go no further: it can shoot from here, or, when the target is
+# -- hidden, this is where it was seen last
+proc enough as (^unit.Units us, sint u, bool seen, sint away) bool {
+    return seen ? unit.hits(us, u, away) : away == 0;
+}
+
 # -- the route from where the unit is now, with the movement it has left this round:
 # -- to the nearest free tile it can shoot its target from, or else to the free tile
 # -- that brings it closest. The target may move, so ask again on every tile
@@ -23,12 +28,9 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     path.Path stay = path.start(me^.x, me^.y);
     if me^.chase == unit.NOBODY or me^.left <= 0 then return stay;
     map.Cell foe = me^.seen;    # -- hidden: go to where it was seen last
-    sint range = 0;
-    if sight.sees(us, m, me^.side, me^.chase) {
-        foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
-        range = rules.RANGE;
-    }
-    if unit.steps(me^.x, me^.y, foe.x, foe.y) <= range and not used(us, me^.x, me^.y, u) then return stay;
+    bool seen = sight.sees(us, m, me^.side, me^.chase);
+    if seen then foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
+    if enough(us, u, seen, unit.steps(me^.x, me^.y, foe.x, foe.y)) and not used(us, me^.x, me^.y, u) then return stay;
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
@@ -42,7 +44,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
             # -- from the target it was the cost of x, y too, but the unit is there already
             sint d = far.spent[y][x];
             if d != path.CANNOT then d -= path.cost(m, me^.kind, x, y);
-            if unit.steps(x, y, foe.x, foe.y) <= range then d = -1;    # -- near enough: better than the tile before it
+            if enough(us, u, seen, unit.steps(x, y, foe.x, foe.y)) then d = -1;    # -- near enough: better than the tile before it
             if d > best_far or (d == best_far and near.spent[y][x] >= near.spent[best.y][best.x]) then continue;
             best_far = d;
             best = {x, y};
@@ -175,4 +177,18 @@ proc blocked as (^unit.Units us, sint u) bool {
         assert(map.tile_at(ptrof(m), end.x, end.y) != map.Tile.MOUNTAIN);
     }
     assert(unit.apart(ptrof(us), 0, 1) <= 2);
+}
+
+# test "with a weapon for long range it keeps its distance" in "weapon" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].weapon = {3, 5, 50};
+    us.all[0].chase = 1;
+    path.Path p = way(ptrof(us), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(unit.steps(end.x, end.y, 6, 5) == 3);
 }

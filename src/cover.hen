@@ -36,7 +36,7 @@ proc nearer as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) bool {
     for 0..<us^.count -> sint i {
         ^unit.Unit foe = ptrof(us^.all[i]);
         if foe^.side == us^.all[u].side or not sight.sees(us, m, us^.all[u].side, i) then continue;
-        if unit.apart(us, u, i) <= rules.RANGE + 1 and unit.steps(x, y, foe^.x, foe^.y) < unit.apart(us, u, i) then return true;
+        if unit.apart(us, u, i) <= foe^.weapon.farthest + 1 and unit.steps(x, y, foe^.x, foe^.y) < unit.apart(us, u, i) then return true;
     }
     return false;
 }

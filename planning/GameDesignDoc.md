@@ -103,6 +103,11 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 - Under return fire a unit does not chase; when they are apart again it stops. **(Decided)**
 - Guard, Target and Hunt may always attack the enemies they are after.
 - Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
+- **The first step is free:** a unit that moves when the round begins neither shoots nor is shot at until
+  it has made its first step. So stepping out of range works, and is the only way a shot does not come.
+  Running past enemies stays dangerous. **(Decided)**
+- "In range" is a matter of the weapon: each has a nearest and a farthest distance. One made for long
+  range cannot shoot at what is close, nor shoot back at it. **(Decided)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
 
 ### When do I give up?
@@ -142,6 +147,9 @@ choice. **(Planned, with battles)**
 - A destroyed unit leaves the map and its group. A unit that chased it holds. **(Decided)**
 - A damaged unit still shoots at full strength.
 - The expected damage can be shown before an order is given.
+- Artillery aims at a tile, not a unit: the shell lands at the end of the round and hits whoever is there.
+  Moving dodges it, and a forest can be shelled on suspicion. Getting close to it is another way to
+  safety. Other weapons target units only. **(Later)**
 
 First numbers, to tune by playing:
 
@@ -149,7 +157,7 @@ First numbers, to tune by playing:
 |---|---|
 | Movement in a round, escaping included | 3 tiles |
 | Sight | 5 tiles |
-| Machine gun range | 2 tiles |
+| Machine gun range | 0 to 2 tiles |
 | Next to, for return fire and ambush | 1 tile |
 | Health | 100 |
 | Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
