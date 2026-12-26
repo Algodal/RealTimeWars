@@ -192,6 +192,7 @@ one it can destroy in the fewest shots, which depends on health and cover; the c
 - Shots are exchanged: the attackers shoot, the target shoots back at one of them, and then all damage
   lands together. A unit gets its shot in before it is destroyed; the rest of its actions are lost.
   Two units can destroy each other. **(Decided)**
+- A shot back does 75% of the damage of an attack, so attacking first pays. **(Decided)**
 - An ambush is the exception: the first strike lands before the enemy can shoot back. **(Decided)**
 - A destroyed unit leaves the map and its group. A unit that chased it holds. **(Decided)**
 - A damaged unit still shoots at full strength.
@@ -210,6 +211,7 @@ First numbers, to tune by playing:
 | Next to, for return fire and ambush | 1 tile |
 | Health | 100 |
 | Machine gun damage | 40: 3 shots to destroy on plains, 4 in forest, 5 on a mountain |
+| Shot back | 75% of the damage of an attack |
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
