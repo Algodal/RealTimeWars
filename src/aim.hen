@@ -15,6 +15,9 @@ proc harm as (^unit.Units us, ^map.Map m, sint by, sint u) sint {
     return left > 0 ? us^.all[by].weapon.damage * left / 100 : 0;
 }
 
+# -- the same for a shot back, which is weaker than an attack
+proc answer as (^unit.Units us, ^map.Map m, sint by, sint u) sint then return harm(us, m, by, u) * rules.ANSWER / 100;
+
 # -- it can hit this enemy: alive, seen, in range of its weapon and not slipping away
 proc can_hit as (^unit.Units us, ^map.Map m, sint u, sint foe) bool {
     ^unit.Unit it = ptrof(us^.all[foe]);
@@ -54,9 +57,8 @@ proc force as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^
     return sum;
 }
 
-# -- how many shots of this unit it takes
-proc shots as (^unit.Units us, ^map.Map m, sint u, sint foe, sint left) sint {
-    sint one = harm(us, m, u, foe);
+# -- how many shots it takes, when one takes this much
+proc shots as (sint one, sint left) sint {
     return one > 0 ? (left + one - 1) / one : NEVER;
 }
 
@@ -95,7 +97,7 @@ proc choice as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, ^[unit.MAX
         if left <= 0 then continue;
         if us^.all[u].chase == i then return i;
         bool falls = force(us, gs, m, u, i, now) >= left;
-        sint need = shots(us, m, u, i, left);
+        sint need = shots(harm(us, m, u, i), left);
         if best != unit.NOBODY {
             if best_falls and not falls then continue;
             if best_falls == falls {
@@ -117,7 +119,7 @@ proc reply as (^unit.Units us, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) s
     sint best_shots = 0;
     for 0..<us^.count -> sint i {
         if not now^[i] or us^.all[i].target != u or not unit.hits(us, u, unit.apart(us, u, i)) then continue;
-        sint need = shots(us, m, u, i, us^.all[i].health);
+        sint need = shots(answer(us, m, u, i), us^.all[i].health);
         if best != unit.NOBODY {
             if need > best_shots then continue;
             if need == best_shots and unit.apart(us, u, i) >= unit.apart(us, u, best) then continue;
@@ -128,7 +130,7 @@ proc reply as (^unit.Units us, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) s
     return best;
 }
 
-# export { harm; choice; reply; };
+# export { harm; answer; choice; reply; };
 
 # test "the fewest shots come before the closest" in "aim" {
     map.Map m;

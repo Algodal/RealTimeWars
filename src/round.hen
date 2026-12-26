@@ -744,7 +744,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
     assert(us.all[1].health == 0 and unit.unit_at(ptrof(us), 6, 5) == 1 and us.all[0].shown == 100);
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
-    assert(not r.running and unit.unit_at(ptrof(us), 6, 5) == unit.NOBODY and us.all[0].shown == 60);
+    assert(not r.running and unit.unit_at(ptrof(us), 6, 5) == unit.NOBODY and us.all[0].shown == 70);
     Spot s = spot(ptrof(us), 1);
     assert(us.all[1].gone and s.x == 6.0 and s.y == 5.0);
 }
@@ -843,7 +843,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
-    assert(us.all[0].health == 20 and us.all[1].health == 20);
+    assert(us.all[0].health == 30 and us.all[1].health == 30);
     assert(us.all[0].chase == unit.NOBODY and us.all[0].says == unit.Says.RETREATS);
     assert(us.all[0].post.x == us.all[0].x and us.all[0].post.y == us.all[0].y);
     assert(us.all[0].x == 1 and us.all[0].y == 5 and us.all[1].x == 9 and us.all[1].y == 5);    # -- both, straight away from the other
@@ -934,7 +934,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
-    assert(us.all[0].health == 20 and us.all[0].chase == 1 and us.all[0].x == 4);
+    assert(us.all[0].health == 30 and us.all[0].chase == 1 and us.all[0].x == 4);
 }
 
 # test "one that destroyed its attacker does not run" in "retreat" {
@@ -947,7 +947,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     us.all[1].side = unit.Side.RED;
     us.all[1].fire = unit.Fire.ON_SIGHT;
     us.all[0].health = 60;
-    us.all[1].health = 40;
+    us.all[1].health = 30;    # -- one shot back
     Round r;
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
@@ -1055,7 +1055,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[3].gone and us.all[2].health == 80);
-    assert(us.all[0].health + us.all[1].health == 160);    # -- one shot back
+    assert(us.all[0].health + us.all[1].health == 170);    # -- one shot back
 }
 
 # test "truck and infantry of a group arrive together" in "convoy" {
@@ -1178,7 +1178,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
-    assert(us.all[0].health == 10 and not us.all[0].guards and us.all[0].says == unit.Says.RETREATS);
+    assert(us.all[0].health == 20 and not us.all[0].guards and us.all[0].says == unit.Says.RETREATS);
 }
 
 # test "fighting to the end it goes on guarding" in "guard" {
@@ -1200,7 +1200,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
-    assert(us.all[0].health == 10 and us.all[0].guards and us.all[0].x == 5);
+    assert(us.all[0].health == 20 and us.all[0].guards and us.all[0].x == 5);
 }
 
 # test "two enemies who run into each other go round, each to its goal" in "meet" {

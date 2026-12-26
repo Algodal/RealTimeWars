@@ -109,7 +109,7 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
         t^.answer = aim.reply(us, m, i, ptrof(now));
         if t^.answer == unit.NOBODY then continue;
         t^.loud = rules.GIVEN_AWAY + 1;
-        harms[t^.answer] += aim.harm(us, m, i, t^.answer);
+        harms[t^.answer] += aim.answer(us, m, i, t^.answer);
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
     hurt(us, ptrof(harms));
@@ -416,10 +416,10 @@ proc waste as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 60 and us.all[1].health == 60);
+    assert(us.all[0].health == 70 and us.all[1].health == 60);
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 20 and us.all[1].health == 20);
+    assert(us.all[0].health == 40 and us.all[1].health == 20);
 }
 
 # test "when both attack, both are hurt twice" in "battle" {
@@ -432,7 +432,7 @@ proc waste as (^unit.Units us) bool {
     us.all[1].side = unit.Side.RED;
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 20 and us.all[1].health == 20);
+    assert(us.all[0].health == 30 and us.all[1].health == 30);
 }
 
 # test "a unit gets its shot in before it is destroyed" in "battle" {
@@ -447,10 +447,10 @@ proc waste as (^unit.Units us) bool {
     us.all[1].health = 40;
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 60 and us.all[1].health == 0);
+    assert(us.all[0].health == 70 and us.all[1].health == 0);
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 60 and us.all[1].health == 0);
+    assert(us.all[0].health == 70 and us.all[1].health == 0);
     assert(us.all[0].target == unit.NOBODY);    # -- nothing left to shoot at
 }
 
@@ -483,7 +483,7 @@ proc waste as (^unit.Units us) bool {
     for 0..<3 -> sint i { us.all[i].fire = unit.Fire.ON_SIGHT; }
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 60 and us.all[1].health == 100 and us.all[2].health == 100 and us.all[3].health == 0);
+    assert(us.all[0].health == 70 and us.all[1].health == 100 and us.all[2].health == 100 and us.all[3].health == 0);
 }
 
 # test "one destroyed by an ambush does not shoot" in "battle" {
@@ -513,7 +513,7 @@ proc waste as (^unit.Units us) bool {
     us.all[1].side = unit.Side.RED;
     begin(ptrof(us));
     shoot(ptrof(us), ptrof(gs), ptrof(m));
-    assert(us.all[0].health == 20 and us.all[1].health == 36);
+    assert(us.all[0].health == 30 and us.all[1].health == 44);
 }
 
 # test "a weapon for long range does not shoot at what is close, nor back at it" in "weapon" {
@@ -560,4 +560,21 @@ proc waste as (^unit.Units us) bool {
     harms[1] = rules.HEALTH;
     hurt(ptrof(us), ptrof(harms));
     assert(us.all[0].goal == unit.Goal.NONE and us.all[0].says == unit.Says.LOST);
+}
+
+# test "a shot back takes a part of what an attack does, and cover counts too" in "battle" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    sint full = aim.harm(ptrof(us), ptrof(m), 1, 0);
+    assert(aim.answer(ptrof(us), ptrof(m), 1, 0) == full * rules.ANSWER / 100);
+    map.fill(ptrof(m), 4, 5, 1, 1, map.Tile.FOREST);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    begin(ptrof(us));
+    shoot(ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[0].health == 76 and us.all[1].health == 60);    # -- 40, less 20% for the forest, then 75% of that
 }
