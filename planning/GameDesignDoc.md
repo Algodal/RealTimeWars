@@ -99,7 +99,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 | Ambush | holds fire until an enemy is within 1 tile, then strikes first |
 
 - Guard, Target and Hunt may always attack the enemies they are after.
-- Every shot is seen flying, and the round waits until the last one has landed. **(To test)**
+- Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
 
 ### When do I give up?
@@ -162,7 +162,7 @@ First numbers, to tune by playing:
 - Every number of the game is in one file, `src/rules.hen`, to be easy to change. **(Decided)**
 - A unit on Hold that is attacked shoots back and steps to a tile next to it with more cover, if it has
   the movement. It never goes more than 1 tile from the position its last order took it to, and never
-  breaks up its group. A unit on Move or Target keeps to its order. **(To test)**
+  breaks up its group. A unit on Move or Target keeps to its order. **(Decided)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
 - Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The
@@ -318,8 +318,8 @@ The game loop comes first, as small as possible.
 | 7 | One against one: Hold and Move, combined with the three shooting commands | done |
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | done |
-| 10 | Terrain: movement (done), cover (in review) | in review |
-| 11 | Hiding and visibility | |
+| 10 | Terrain: movement and cover | done |
+| 11 | Hiding in forest and marsh | in review |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
