@@ -90,23 +90,7 @@ proc aside as (^unit.Units us, ^map.Map m, sint u) path.Path {
     return path.shortest(ptrof(r), m, best.x, best.y);
 }
 
-# -- an enemy it could not see is on the last tile of its route, or gets there first
-proc blocked as (^unit.Units us, sint u) bool {
-    ^unit.Unit me = ptrof(us^.all[u]);
-    map.Cell end = path.last(ptrof(me^.route));
-    r032 mine = me^.route.count - me^.along;
-    for 0..<us^.count -> sint i {
-        ^unit.Unit it = ptrof(us^.all[i]);
-        if it^.side == me^.side then continue;
-        map.Cell its = path.last(ptrof(it^.route));
-        if its.x != end.x or its.y != end.y then continue;
-        r032 theirs = it^.route.count - it^.along;
-        if theirs < mine or (theirs == mine and i < u) then return true;
-    }
-    return false;
-}
-
-# export { halt; way; used; lost; aside; blocked; };
+# export { halt; way; used; lost; aside; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;

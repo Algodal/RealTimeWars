@@ -57,13 +57,14 @@ proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
     return found;
 }
 
-# -- those attacked just now step to cover, if they are on Hold. True when one does
+# -- those attacked or stopped by an enemy just now step to cover, if they are on Hold. True when one does
 proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     bool any = false;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
-        if not u^.attacked then continue;
+        if not u^.attacked and not u^.stopped then continue;
         u^.attacked = false;
+        u^.stopped = false;
         if u^.health <= 0 or u^.broke or u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards then continue;    # -- it has an order
         map.Cell to = best(us, gs, m, i);
         if to.x == u^.x and to.y == u^.y then continue;

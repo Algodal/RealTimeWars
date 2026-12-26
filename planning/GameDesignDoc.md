@@ -80,6 +80,30 @@ no split into passive and active commands. **(Decided)**
 | Patrol | walks a route back and forth | when cancelled | planned |
 | Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
 
+How moving works:
+- Units pass through friends, and through enemies that cross their way or stand on it. **(Decided)**
+- Enemies stop each other only when they run head-on into one another, or want to finish on one tile.
+  **(Decided)**
+- Head-on, both go round, each on its right side, if they have the movement. If not, they get as close
+  to their goal as they can, or stop. **(To test)**
+- The tile both want goes to the first one there. If they would arrive together, neither gets it.
+  **(To test)**
+- One that was stopped may use the movement it has left to step to cover. The player cannot use what is
+  left once the round begins. **(To test)**
+
+Planned next, in this order **(Decided)**:
+1. **Attack after moving.** An order is made of two choices: where to go (the same place is fine), then
+   what to attack from there: a unit *or* a location, never both. The unit saves its shot for that. Pushed
+   off course, it still attacks its choice if that is in range; if not, it follows its shooting command.
+   Attack is one shot from where the unit ends; Target, following an enemy round after round, becomes
+   **Chase**.
+2. **Attacking a location** hits whoever is on it, seen or not.
+3. **A plan that can be seen:** all goals and attacks chosen are drawn on the map, like a military plan,
+   and then the round plays it out. Tab goes to the next unit without an order.
+
+Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
+cover several tiles. **(Later)**
+
 How Target works **(Decided)**:
 - Select a unit and click an enemy at any distance. The whole group gets the target.
 - It goes by the shortest way to the nearest free tile it can shoot from, 2 tiles away. It looks again on
@@ -202,7 +226,7 @@ First numbers, to tune by playing:
 - When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
   ends with a message and the unit holds. **(Decided)**
 - An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
-  next to it. The same when an enemy gets to a tile first. **(Decided)**
+  next to it. **(Decided)**
 - Your own hidden units are drawn faded.
 - To tweak later: a unit sent next to an enemy may step back to cover in the same round, as it has
   arrived and is on Hold.
