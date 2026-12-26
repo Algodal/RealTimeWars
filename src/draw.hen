@@ -99,10 +99,10 @@ proc shade as (sint g) sdl.FColor {
 
 # -- placeholder: a unit is a plain shape. The active unit has a thick white ring, the
 # -- rest of its group a thin one. A leader has a gold dot, and a lost unit one in
-# -- the shade of the group it will join again. The number is how far it moves
+# -- the shade of the group it will join again. The number is its health
 proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     for 0..<us^.count -> sint i {
-        if not sight.sees(us, m, o^.side, i) then continue;
+        if us^.all[i].gone or not sight.sees(us, m, o^.side, i) then continue;
         round.Spot s = round.spot(us, i);
         r032 x = v.x + (s.x + 0.5) * v.tile;
         r032 y = v.y + (s.y + 0.5) * v.tile;
@@ -127,11 +127,41 @@ proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders
             circle(ren, x, y - v.tile * 0.16, v.tile * 0.12, {1.0, 1.0, 1.0, 1.0});
             circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, shade(old));
         }
-        r032 size = v.tile / 38.0;    # -- a letter is 8 x 8
+        sint health = us^.all[i].shown;
+        r032 size = v.tile / 46.0;    # -- a letter is 8 x 8
+        r032 half = health > 99 ? 12.0 : (health > 9 ? 8.0 : 4.0);
         sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
         sdl.SetRenderScale(ren, size, size);
-        sdl.RenderDebugTextFormat(ren, x / size - 4.0, y / size, @(.direct) ptrof("%d" 0), us^.all[i].move);
+        sdl.RenderDebugTextFormat(ren, x / size - half, y / size - 1.0, @(.direct) ptrof("%d" 0), health);
         sdl.SetRenderScale(ren, 1.0, 1.0);
+        draw_health(ren, x, y + v.tile * 0.24, v.tile * 0.5, health);
+        sdl.SetRenderScale(ren, 1.0, 1.0);
+    }
+}
+
+# -- green, then yellow, then red
+proc draw_health as (^sdl.Renderer ren, r032 x, r032 y, r032 width, sint health) {
+    r032 part = health >= rules.HEALTH ? 1.0 : cast<r032>(health) / rules.HEALTH;
+    sdl.FRect back = {x - width / 2.0 - 1.0, y - 1.0, width + 2.0, width * 0.12 + 2.0};
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 255);
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 70, 215, 80, 255);
+    if part <= 0.6 then sdl.SetRenderDrawColor(ren, 245, 205, 50, 255);
+    if part <= 0.3 then sdl.SetRenderDrawColor(ren, 240, 60, 50, 255);
+    sdl.FRect bar = {x - width / 2.0, y, width * part, width * 0.12};
+    sdl.RenderFillRect(ren, ptrof(bar));
+}
+
+# -- a unit that has just been destroyed: a flash that grows and fades
+proc draw_blasts as (^sdl.Renderer ren, ^unit.Units us, view.View v) {
+    for 0..<us^.count -> sint i {
+        r032 age = rules.ALERT - us^.all[i].alert;
+        if not us^.all[i].gone or age > 0.8 then continue;
+        r032 x = v.x + (us^.all[i].fell_x + 0.5) * v.tile;
+        r032 y = v.y + (us^.all[i].fell_y + 0.5) * v.tile;
+        r032 fade = 1.0 - age / 0.8;
+        circle(ren, x, y, v.tile * (0.25 + age * 0.45), {0.95, 0.35, 0.10, fade});
+        circle(ren, x, y, v.tile * (0.15 + age * 0.25), {1.0, 0.85, 0.30, fade});
     }
 }
 
@@ -194,6 +224,22 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side) {
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
     if side == unit.Side.BLUE { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command BLUE (F2)" 0)); }
     else { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command RED (F2)" 0)); }
+}
+
+# -- the unit under the cursor, if we see it
+proc draw_info as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, unit.Side side, map.Cell c) {
+    sint u = unit.unit_at(us, c.x, c.y);
+    if u == unit.NOBODY then return;
+    if not sight.sees(us, m, side, u) then return;
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
+    sdl.FRect back = {24.0, 880.0, 530.0, 84.0};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    if us^.all[u].kind == path.Kind.TRUCK { text(ren, 40.0, 892.0, 3.0, @(.direct) ptrof("Truck" 0)); }
+    else { text(ren, 40.0, 892.0, 3.0, @(.direct) ptrof("Infantry" 0)); }
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    sdl.RenderDebugTextFormat(ren, 20.0, 467.0, @(.direct) ptrof("Health %d   Move %d" 0), us^.all[u].shown, us^.all[u].move);
+    sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
 # -- the terrain under the cursor and what it costs to enter
@@ -300,11 +346,15 @@ proc draw_alerts as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Order
             unit.Says says = us^.all[i].says;
             sdl.SetRenderDrawColor(ren, 200, 30, 30, 255);
             if says == unit.Says.BACK then sdl.SetRenderDrawColor(ren, 30, 130, 60, 255);
-            sign(ren, x, y, says == unit.Says.STRIKES or says == unit.Says.ANSWERS ? 108.0 : 92.0);
+            r032 width = 92.0;
+            if says == unit.Says.STRIKES or says == unit.Says.ANSWERS then width = 108.0;
+            if says == unit.Says.DESTROYED then width = 156.0;
+            sign(ren, x, y, width);
             if says == unit.Says.LEFT    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Left" 0));
             if says == unit.Says.BACK    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Back" 0));
             if says == unit.Says.FIRES   then word(ren, x, y - 12.0, 2.0, 5, @(.direct) ptrof("Fires" 0));
             if says == unit.Says.ANSWERS then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Return" 0));
+            if says == unit.Says.DESTROYED then word(ren, x, y - 12.0, 2.0, 9, @(.direct) ptrof("Destroyed" 0));
             if says == unit.Says.LOST    then word(ren, x, y - 12.0, 2.0, 4, @(.direct) ptrof("Lost" 0));
             if says == unit.Says.STRIKES then word(ren, x, y - 12.0, 2.0, 6, @(.direct) ptrof("Ambush" 0));
         }
@@ -425,6 +475,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     draw_targets(ren, m, us, o, v, hover);
     draw_units(ren, m, us, o, gs, v);
     draw_shots(ren, us, v);
+    draw_blasts(ren, us, v);
     draw_alerts(ren, m, us, o, v);
 }
 
@@ -432,6 +483,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
 proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^unit.Units us, ^order.Orders o, ^menu.Menu n, r032 mx, r032 my) {
     draw_round(ren, r, o^.side);
     draw_ground(ren, m, hover);
+    draw_info(ren, m, us, o^.side, hover);
     draw_menu(ren, n, us, mx, my);
 }
 

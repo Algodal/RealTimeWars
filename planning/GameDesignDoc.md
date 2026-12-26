@@ -125,13 +125,14 @@ Groups concentrate their fire: every member in range shoots at the same enemy. O
 aimed to destroy it, the others take the next one. A member that cannot reach it shoots at its own best
 choice. **(Planned, with battles)**
 
-### Battles (Planned)
+### Battles
 
 - No luck and no accuracy: every shot hits. **(Decided)**
 - Shots are exchanged: the attackers shoot, the target shoots back at one of them, and then all damage
   lands together. A unit gets its shot in before it is destroyed; the rest of its actions are lost.
-  Two units can destroy each other.
-- An ambush is the exception: the first strike lands before the enemy can shoot back.
+  Two units can destroy each other. **(Decided)**
+- An ambush is the exception: the first strike lands before the enemy can shoot back. **(Decided)**
+- A destroyed unit leaves the map and its group. A unit that chased it holds. **(Decided)**
 - A damaged unit still shoots at full strength.
 - The expected damage can be shown before an order is given.
 
@@ -332,7 +333,7 @@ The game loop comes first, as small as possible.
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
-| 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 12 | Battles, first part in review (health and damage): machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
