@@ -129,13 +129,16 @@ when its health is 30 or less. **(Decided)**
 
 ### Whom do I shoot? (Decided, automatic)
 
-In this order: the enemy it was told to target; one it can destroy with this shot; the one it can
-destroy in the fewest shots; the closest. Under return fire, only enemies that attacked it or its
-group. Until there is health, a unit shoots at the closest.
+In this order: the enemy it was told to target; one its group can destroy right now, all together; the
+one it can destroy in the fewest shots, which depends on health and cover; the closest.
 
-Groups concentrate their fire: every member in range shoots at the same enemy. Once enough shots are
-aimed to destroy it, the others take the next one. A member that cannot reach it shoots at its own best
-choice. **(Planned, with battles)**
+- Groups concentrate their fire: once enough shots are aimed at an enemy to destroy it, the others take
+  the next one, or hold their fire when there is none. A member that cannot reach it shoots at its own
+  best choice. **(To test)**
+- Under return fire: enemies next to it, and those that attacked a member of its group. **(To test)**
+- When several attack it, it shoots back at the one it can destroy in the fewest shots. **(To test)**
+- Units that are not in a group do not wait for each other: two may shoot at one enemy where one shot
+  was enough. **(To test)**
 
 ### Battles
 
@@ -348,7 +351,7 @@ The game loop comes first, as small as possible.
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
-| 12 | Battles, health and damage done, giving up done: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 12 | Battles, health and damage done, giving up done, whom to shoot in review: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |

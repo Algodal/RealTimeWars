@@ -139,7 +139,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     land(us, gs, dt);
     sight.remember(us, m);
     if r^.shots > 0.0 then r^.shots -= dt;
-    if fire.shoot(us, m) then r^.shots = rules.SHOT_TIME;
+    if fire.shoot(us, gs, m) then r^.shots = rules.SHOT_TIME;
     if r^.shots > 0.0 then done = false;
     if retreat.start(us, m) then done = false;
     if cover.take(us, gs, m) then done = false;
@@ -998,4 +998,25 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[0].x == 11 and us.all[0].health == 60);
+}
+
+# test "a group destroys together what one alone could not, and is hurt once" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    unit.add(ptrof(us), ptrof(m), 5, 3);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    for 0..<2 -> sint i { us.all[i].fire = unit.Fire.ON_SIGHT; }
+    for 2..<4 -> sint i { us.all[i].side = unit.Side.RED; us.all[i].health = 80; }
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[3].gone and us.all[2].health == 80);
+    assert(us.all[0].health + us.all[1].health == 160);    # -- one shot back
 }
