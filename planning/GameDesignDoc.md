@@ -99,8 +99,8 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 
 - **Ambush is automatic, not a command:** a hidden unit under return fire that did not move this round
   strikes first when an enemy comes next to it. So hiding is a choice: wait for the first strike, or
-  shoot on sight from 2 tiles and be seen. **(To test)**
-- Under return fire a unit does not chase; when they are apart again it stops. **(To test)**
+  shoot on sight from 2 tiles and be seen. **(Decided)**
+- Under return fire a unit does not chase; when they are apart again it stops. **(Decided)**
 - Guard, Target and Hunt may always attack the enemies they are after.
 - Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
@@ -171,12 +171,14 @@ First numbers, to tune by playing:
 - A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
   away. What one unit sees, its whole side sees. **(Decided)**
 - What is not seen cannot be targeted or shot. **(Decided)**
-- Shooting, also shooting back, gives a unit away for that round and the next. **(To test)**
+- Shooting, also shooting back, gives a unit away for that round and the next. **(Decided)**
 - When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
-  ends with a message and the unit holds. **(To test)**
+  ends with a message and the unit holds. **(Decided)**
 - An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
-  next to it. The same when an enemy gets to a tile first. **(To test)**
+  next to it. The same when an enemy gets to a tile first. **(Decided)**
 - Your own hidden units are drawn faded.
+- To tweak later: a unit sent next to an enemy may step back to cover in the same round, as it has
+  arrived and is on Hold.
 
 ### Testing without enemy AI
 
@@ -329,7 +331,7 @@ The game loop comes first, as small as possible.
 | 8 | Groups: creating, moving as one, leaving and rejoining | done |
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
-| 11 | Hiding in forest and marsh | in review |
+| 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
