@@ -1,0 +1,268 @@
+# -- Whom a unit shoots at. Rules only, no SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+
+sint NEVER as 9999;    # -- shots, for a target that cannot be hurt
+
+# -- what one shot of a unit takes from another, where that one stands now
+proc harm as (^unit.Units us, ^map.Map m, sint by, sint u) sint {
+    sint cover = rules.ground[sint(map.tile_at(m, us^.all[u].x, us^.all[u].y))].cover;
+    sint left = 100 - cover * rules.COVER_SAVES;
+    return left > 0 ? us^.all[by].weapon.damage * left / 100 : 0;
+}
+
+# -- it can hit this enemy: alive, seen, in range of its weapon and not slipping away
+proc can_hit as (^unit.Units us, ^map.Map m, sint u, sint foe) bool {
+    ^unit.Unit it = ptrof(us^.all[foe]);
+    if it^.health <= 0 or it^.side == us^.all[u].side or it^.slips then return false;
+    return unit.hits(us, u, unit.apart(us, u, foe)) and sight.sees(us, m, us^.all[u].side, foe);
+}
+
+# -- and its command allows it. Under return fire that is an enemy next to it, or one
+# -- that has attacked a member of its group. now: those that attack at this moment;
+# -- they do not count yet, or it would matter who comes first in the list
+proc may_attack as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) bool {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    if me^.slips or not can_hit(us, m, u, foe) then return false;
+    if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR then return true;
+    sint victim = us^.all[foe].target;
+    return victim != unit.NOBODY and not now^[foe] and group.together(gs, u, victim);
+}
+
+# -- the health an enemy has left after the shots the unit's group is aiming at it
+proc left_of as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) sint {
+    sint left = us^.all[foe].health;
+    for 0..<us^.count -> sint i {
+        if now^[i] and us^.all[i].target == foe and group.together(gs, i, u) then left -= harm(us, m, i, foe);
+    }
+    return left;
+}
+
+# -- what the unit and those of its group that have not attacked yet can do to an enemy now
+proc force as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) sint {
+    sint sum = 0;
+    for 0..<us^.count -> sint i {
+        if i != u and not group.together(gs, i, u) then continue;
+        if us^.all[i].health <= 0 or us^.all[i].target != unit.NOBODY then continue;
+        if may_attack(us, gs, m, i, foe, now) then sum += harm(us, m, i, foe);
+    }
+    return sum;
+}
+
+# -- how many shots of this unit it takes
+proc shots as (^unit.Units us, ^map.Map m, sint u, sint foe, sint left) sint {
+    sint one = harm(us, m, u, foe);
+    return one > 0 ? (left + one - 1) / one : NEVER;
+}
+
+# -- the enemy a unit attacks now, or NOBODY: the one it was told to target; else one
+# -- its group can destroy at once; the one it takes the fewest shots to destroy; the
+# -- closest. An enemy the group already aims enough shots at is left alone
+proc choice as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) sint {
+    sint best = unit.NOBODY;
+    sint best_shots = 0;
+    bool best_falls = false;
+    for 0..<us^.count -> sint i {
+        if not may_attack(us, gs, m, u, i, now) then continue;
+        sint left = left_of(us, gs, m, u, i, now);
+        if left <= 0 then continue;
+        if us^.all[u].chase == i then return i;
+        bool falls = force(us, gs, m, u, i, now) >= left;
+        sint need = shots(us, m, u, i, left);
+        if best != unit.NOBODY {
+            if best_falls and not falls then continue;
+            if best_falls == falls {
+                if need > best_shots then continue;
+                if need == best_shots and unit.apart(us, u, i) >= unit.apart(us, u, best) then continue;
+            }
+        }
+        best = i;
+        best_shots = need;
+        best_falls = falls;
+    }
+    return best;
+}
+
+# -- the attacker a unit shoots back at, or NOBODY: by the same order, but every unit
+# -- for itself, as nobody else is attacked by them
+proc reply as (^unit.Units us, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) sint {
+    sint best = unit.NOBODY;
+    sint best_shots = 0;
+    for 0..<us^.count -> sint i {
+        if not now^[i] or us^.all[i].target != u or not unit.hits(us, u, unit.apart(us, u, i)) then continue;
+        sint need = shots(us, m, u, i, us^.all[i].health);
+        if best != unit.NOBODY {
+            if need > best_shots then continue;
+            if need == best_shots and unit.apart(us, u, i) >= unit.apart(us, u, best) then continue;
+        }
+        best = i;
+        best_shots = need;
+    }
+    return best;
+}
+
+# export { harm; choice; reply; };
+
+# test "the fewest shots come before the closest" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 1);
+    us.all[2].health = 40;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 2);
+}
+
+# test "cover makes it take more shots" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 7, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[1].health = 80;
+    us.all[1].loud = 2;    # -- to be seen
+    us.all[2].health = 80;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 2);
+}
+
+# test "its target comes before everything" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[2].health = 10;
+    us.all[0].chase = 1;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 1);
+}
+
+# test "a group shoots at the one it can destroy together" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 5, 3);
+    us.all[2].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[3].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[2].health = 80;
+    us.all[3].health = 80;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 2);    # -- alone: no difference
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[0].target = choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now));
+    now[0] = true;
+    assert(us.all[0].target == 3);
+    us.all[1].target = choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now));
+    now[1] = true;
+    assert(us.all[1].target == 3);
+}
+
+# test "with enough shots aimed at one enemy the others take the next" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 6, 4);
+    us.all[3].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[2].health = 40;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now)) == 2 and choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now)) == 2);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[0].target = choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now));
+    now[0] = true;
+    assert(us.all[0].target == 2);
+    us.all[1].target = choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now));
+    now[1] = true;
+    assert(us.all[1].target == 3);
+}
+
+# test "and hold their fire when there is no other" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[2].health = 40;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[0].target = choice(ptrof(us), ptrof(gs), ptrof(m), 0, ptrof(now));
+    now[0] = true;
+    assert(us.all[0].target == 2);
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now)) == unit.NOBODY);
+}
+
+# test "under return fire a group shoots at who attacks a member" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 6);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    us.all[2].target = 0;
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now)) == unit.NOBODY);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now)) == 2);
+    now[2] = true;    # -- at this very moment: not yet
+    assert(choice(ptrof(us), ptrof(gs), ptrof(m), 1, ptrof(now)) == unit.NOBODY);
+}
+
+# test "it shoots back at the attacker it destroys first" in "aim" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    [unit.MAX_UNITS bool] now;
+    for 1..<3 -> sint i { us.all[i].target = 0; now[i] = true; }
+    assert(reply(ptrof(us), ptrof(m), 0, ptrof(now)) == 1);
+    us.all[2].health = 40;
+    assert(reply(ptrof(us), ptrof(m), 0, ptrof(now)) == 2);
+}

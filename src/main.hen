@@ -68,6 +68,9 @@ proc start as () {
     place(12, 10, BLUE, INFANTRY);
     place(12, 11, BLUE, TRUCK);
     place(16, 9, RED, INFANTRY);    # -- with a forest on both sides
+    place(16, 11, RED, INFANTRY);   # -- and a damaged one on the road, to see whom units choose
+    units.all[units.count - 1].health = 60;
+    units.all[units.count - 1].shown = 60;
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
