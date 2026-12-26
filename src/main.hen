@@ -98,6 +98,11 @@ proc do_item as (menu.Item it, sint u) {
         order.let_go(ptrof(orders));
     }
     if it.act == menu.Action.LEAD   then group.lead(ptrof(groups), u);
+    if it.act == menu.Action.GUARD {
+        if not orders.active then order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
+        order.choose_ward(ptrof(orders));
+        return;
+    }
     if it.act == menu.Action.MOVE and not orders.active then
         order.click(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), units.all[u].x, units.all[u].y);
     if it.act != menu.Action.MOVE and it.act != menu.Action.FIRE and it.act != menu.Action.LOSING and orders.active then
@@ -164,6 +169,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_R then shortcut(LEAVE);
         if k == sdl.SDLK_L then shortcut(LEAD);
         if k == sdl.SDLK_H then shortcut(HOLD);
+        if k == sdl.SDLK_T then shortcut(GUARD);
         if k == sdl.SDLK_1 then choose(RETURN);
         if k == sdl.SDLK_2 then choose(ON_SIGHT);
         if k == sdl.SDLK_3 then choose_losing(FALL_BACK);

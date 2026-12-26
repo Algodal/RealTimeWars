@@ -63,6 +63,16 @@ proc lost as (^unit.Units us, ^map.Map m, sint u) bool {
     return (me^.x == me^.seen.x and me^.y == me^.seen.y) or me^.left == me^.move;
 }
 
+# -- its order is over: it stops on the next tile of its route where it can stay
+proc halt as (^unit.Units us, sint u) {
+    ^path.Path r = ptrof(us^.all[u].route);
+    for (us^.all[u].along > 0.0 ? 2 : 1)..<r^.count -> sint n {
+        if used(us, r^.cells[n - 1].x, r^.cells[n - 1].y, u) then continue;
+        r^.count = n;
+        return;
+    }
+}
+
 # -- the way to the nearest tile no other unit stands on or is going to
 proc aside as (^unit.Units us, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
@@ -96,7 +106,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     return false;
 }
 
-# export { way; used; lost; aside; blocked; };
+# export { halt; way; used; lost; aside; blocked; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;
@@ -199,4 +209,20 @@ proc blocked as (^unit.Units us, sint u) bool {
     path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     map.Cell end = path.last(ptrof(p));
     assert(unit.steps(end.x, end.y, 6, 5) == 3);
+}
+
+# test "with its order over a unit stops on the next free tile" in "chase" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    us.all[0].route.count = 5;
+    for 0..<5 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
+    us.all[0].along = 0.5;
+    halt(ptrof(us), 0);
+    assert(us.all[0].route.count == 3);    # -- not on the other unit
+    us.all[0].along = 0.0;
+    halt(ptrof(us), 0);
+    assert(us.all[0].route.count == 1);
 }

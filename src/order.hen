@@ -21,6 +21,7 @@ type Plan as struct {
 type Orders as struct {
     unit.Side side;       # -- whose units take orders now
     bool active;          # -- a unit is selected
+    bool choosing;        # -- the next click tells what to guard
     bool given;           # -- its order is given: the arrow no longer follows the cursor
     sint selected;        # -- which unit
     path.Path arrow;      # -- the whole route shown: pinned, then loose
@@ -104,6 +105,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
         if i != u and not group.together(gs, i, u) then continue;
         us^.all[i].route = path.start(us^.all[i].x, us^.all[i].y);
         us^.all[i].chase = unit.NOBODY;
+        us^.all[i].guards = false;
     }
 }
 
@@ -128,19 +130,40 @@ proc give as (^Orders o, ^unit.Units us) {
     for 0..<o^.plan.count -> sint i {
         us^.all[o^.plan.who[i]].route = o^.plan.routes[i];
         us^.all[o^.plan.who[i]].chase = unit.NOBODY;
+        us^.all[o^.plan.who[i]].guards = false;
     }
     o^.given = true;
 }
 
-# -- the order is to target an enemy: the unit and its group chase and attack it,
-# -- round after round. A route begun is dropped
-proc aim as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe) {
+# -- the order lasts over the rounds and has no route: one begun is dropped
+proc give_lasting as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     clear(us, gs, o^.selected);
+    o^.choosing = false;
     o^.pins = 0;
     o^.pinned = path.start(us^.all[o^.selected].x, us^.all[o^.selected].y);
     o^.arrow = o^.pinned;
     make_plan(o, us, gs, m);
     give(o, us);
+}
+
+# -- the order is to guard a unit, or a place when ward is NOBODY. For the whole group
+proc protect as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint ward, map.Cell place) {
+    give_lasting(o, us, gs, m);
+    for 0..<o^.plan.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[o^.plan.who[i]]);
+        u^.guards = true;
+        u^.ward = ward;
+        u^.place = place;
+    }
+}
+
+# -- the next click tells the selected unit what to guard
+proc choose_ward as (^Orders o) { o^.choosing = o^.active; }
+
+# -- the order is to target an enemy: the unit and its group chase and attack it,
+# -- round after round. A route begun is dropped
+proc aim as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe) {
+    give_lasting(o, us, gs, m);
     for 0..<o^.plan.count -> sint i {
         us^.all[o^.plan.who[i]].chase = foe;
         if sight.sees(us, m, o^.side, foe) then us^.all[o^.plan.who[i]].seen = {us^.all[foe].x, us^.all[foe].y};
@@ -150,12 +173,14 @@ proc aim as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint foe) 
 # -- select a unit. One that has an order shows it, ready to be undone
 proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     o^.active = true;
+    o^.choosing = false;
     o^.given = false;
     o^.selected = u;
     o^.pins = 0;
     o^.pinned = path.start(us^.all[u].x, us^.all[u].y);
     loosen(o, us, gs, m);
     if us^.all[u].chase != unit.NOBODY { aim(o, us, gs, m, us^.all[u].chase); return; }
+    if us^.all[u].guards { protect(o, us, gs, m, us^.all[u].ward, us^.all[u].place); return; }
     if us^.all[u].route.count < 2 then return;
     o^.arrow = us^.all[u].route;
     make_plan(o, us, gs, m);
@@ -164,7 +189,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
 
 # -- the cursor is on x, y: draw the arrow to it
 proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
-    if not o^.active or o^.given then return;
+    if not o^.active or o^.given or o^.choosing then return;
     path.follow(ptrof(o^.loose), ptrof(o^.reach), m, group.travels(gs, us, o^.selected), o^.left, x, y);
     o^.arrow = o^.pinned;
     path.join(ptrof(o^.arrow), ptrof(o^.loose));
@@ -179,6 +204,13 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
     if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
+    if o^.active and o^.choosing {
+        # -- a unit of ours outside the group, or else the place. Not an enemy
+        if not map.inside(m, x, y) or (u != unit.NOBODY and us^.all[u].side != o^.side) then return;
+        if u == o^.selected or (u != unit.NOBODY and group.together(gs, u, o^.selected)) then u = unit.NOBODY;
+        protect(o, us, gs, m, u, {x, y});
+        return;
+    }
     bool other = u != unit.NOBODY and u != o^.selected and not group.together(gs, u, o^.selected);
     if o^.active and not o^.given and u != unit.NOBODY and us^.all[u].side != o^.side {
         aim(o, us, gs, m, u);
@@ -206,7 +238,7 @@ proc switch_to as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint
 # -- pin the route as far as x, y and draw on from there. With too little
 # -- movement left for any other, this was the last tile: the order is given
 proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
-    if not o^.active { click(o, us, gs, m, x, y); return; }
+    if not o^.active or o^.choosing { click(o, us, gs, m, x, y); return; }
     if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
     hover(o, us, gs, m, x, y);
     if o^.loose.count < 2 then return;    # -- pinned here already
@@ -223,11 +255,12 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
 }
 
 # -- let go of the unit; an arrow whose order was not given is dropped
-proc let_go as (^Orders o) { o^.active = false; }
+proc let_go as (^Orders o) { o^.active = false; o^.choosing = false; }
 
 # -- take back the last pin, and the order if it was given; with none, deselect
 proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     if not o^.active then return;
+    if o^.choosing { o^.choosing = false; return; }
     if o^.pins == 0 { o^.active = false; return; }
     if o^.given {
         o^.given = false;
@@ -238,7 +271,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { Plan; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1038,4 +1071,73 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(path.can_reach(ptrof(o.reach), 5, 5) and not path.can_reach(ptrof(o.reach), 6, 5));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
     assert(o.given and us.all[0].route.count == 4 and us.all[1].route.count == 4 and not o.plan.out[1]);
+}
+
+# test "told to guard, a click on a friend or a place gives the order" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    unit.add(ptrof(us), ptrof(m), 12, 5);
+    us.all[2].side = unit.Side.RED;
+    Orders o;
+    choose_ward(ptrof(o));
+    assert(not o.choosing);    # -- nobody is selected
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 12, 5);
+    assert(o.choosing and not us.all[0].guards);    # -- not an enemy
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(o.given and not o.choosing and us.all[0].guards and us.all[0].ward == 1);
+    let_go(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    assert(o.given and us.all[0].guards and us.all[0].ward == 1);    # -- picked again it still does
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 15, 8);
+    assert(us.all[0].guards and us.all[0].ward == unit.NOBODY and us.all[0].place.x == 15 and us.all[0].place.y == 8);
+}
+
+# test "undo, or another order, ends guarding" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_ward(ptrof(o));
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not o.choosing);
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(not us.all[0].guards and o.active and not o.given);
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(o.given and not us.all[0].guards and us.all[0].route.count == 3);
+}
+
+# test "the whole group guards, and one of its own is no ward" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    for 0..<2 -> sint i { assert(us.all[i].guards and us.all[i].ward == 2); }
+    choose_ward(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 4, 5);
+    for 0..<2 -> sint i { assert(us.all[i].guards and us.all[i].ward == unit.NOBODY and us.all[i].place.x == 4); }
 }

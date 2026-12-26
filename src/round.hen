@@ -8,6 +8,7 @@
 # import module "./fire" as fire;
 # import module "./chase" as chase;
 # import module "./group" as group;
+# import module "./guard" as guard;
 # import module "./cover" as cover;
 # import module "./retreat" as retreat;
 
@@ -92,6 +93,7 @@ proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
         u^.alert = rules.ALERT;
         return;
     }
+    if u^.guards { u^.route = guard.way(us, gs, m, i); return; }
     if u^.route.count != 2 or not chase.blocked(us, i) then return;
     u^.route = path.start(u^.x, u^.y);
     if chase.used(us, u^.x, u^.y, i) then u^.route = chase.aside(us, m, i);
@@ -111,6 +113,7 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
         u^.fell_y = s.y;
         u^.gone = true;
         u^.chase = unit.NOBODY;
+        u^.guards = false;
         group.leave(gs, i);
         group.forget(gs, i);
         # -- far from everything, so that it is never near, seen or in the way
@@ -129,9 +132,15 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
 proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) {
     if not r^.running then return;
     bool done = true;
+    bool stepped = false;
+    bool follows = false;
     for 0..<us^.count -> sint i {
+        sint left = us^.all[i].left;
         if not act(us, gs, m, i, dt) then done = false;
+        if us^.all[i].left != left then stepped = true;
+        if us^.all[i].guards or us^.all[i].chase != unit.NOBODY then follows = true;
     }
+    if stepped and follows then done = false;    # -- they have not seen the last step yet
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if u^.route.count < 2 or u^.left < u^.move then u^.slips = false;
@@ -1064,4 +1073,104 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running and us.all[0].x == 5 and unit.apart(ptrof(us), 0, 1) <= 2);
+}
+
+# test "a guard follows what it guards, to its last step" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    us.all[1].route.count = 4;
+    for 0..<4 -> sint i { us.all[1].route.cells[i] = {5 + i, 5}; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[1].x == 8 and us.all[0].x == 6 and us.all[0].y == 5 and us.all[0].guards);
+}
+
+# test "it meets an enemy that comes near, and goes no further" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].target == 2 and us.all[0].x == 7 and us.all[0].y == 5);
+    assert(us.all[2].answer == 0 and us.all[0].guards);
+}
+
+# test "with what it guards destroyed it holds" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].fire = unit.Fire.ON_SIGHT;
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    us.all[1].health = 40;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[1].gone and not us.all[0].guards and unit.steps(us.all[0].x, us.all[0].y, 3, 5) <= 1);
+}
+
+# test "a guard that is losing falls back, unless it fights to the end" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].fire = unit.Fire.ON_SIGHT;
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    us.all[0].health = 90;
+    us.all[2].health = 1000;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].health == 10 and not us.all[0].guards and us.all[0].says == unit.Says.RETREATS);
+}
+
+# test "fighting to the end it goes on guarding" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].fire = unit.Fire.ON_SIGHT;
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    us.all[0].losing = unit.Losing.FIGHT;
+    us.all[0].health = 90;
+    us.all[2].health = 1000;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].health == 10 and us.all[0].guards and us.all[0].x == 5);
 }

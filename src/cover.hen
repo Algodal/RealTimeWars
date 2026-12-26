@@ -64,7 +64,7 @@ proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
         ^unit.Unit u = ptrof(us^.all[i]);
         if not u^.attacked then continue;
         u^.attacked = false;
-        if u^.health <= 0 or u^.broke or u^.route.count > 1 or u^.chase != unit.NOBODY then continue;    # -- it has an order
+        if u^.health <= 0 or u^.broke or u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards then continue;    # -- it has an order
         map.Cell to = best(us, gs, m, i);
         if to.x == u^.x and to.y == u^.y then continue;
         u^.route = path.start(u^.x, u^.y);

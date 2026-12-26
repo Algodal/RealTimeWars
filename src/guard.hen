@@ -1,0 +1,178 @@
+# -- Guarding a unit or a place. Rules only, no SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+# import module "./chase" as chase;
+# import module "./cover" as cover;
+
+# -- where what the unit guards is now
+proc centre as (^unit.Units us, sint u) map.Cell {
+    sint ward = us^.all[u].ward;
+    if ward == unit.NOBODY then return us^.all[u].place;
+    return {us^.all[ward].x, us^.all[ward].y};
+}
+
+# -- an enemy is too near to what the unit guards
+proc threatens as (^unit.Units us, sint u, sint foe) bool {
+    if not us^.all[u].guards then return false;
+    map.Cell c = centre(us, u);
+    return unit.steps(us^.all[foe].x, us^.all[foe].y, c.x, c.y) <= rules.GUARD_SEES;
+}
+
+# -- the enemy to go for: the one nearest to what it guards, then to itself; or NOBODY
+proc threat as (^unit.Units us, ^map.Map m, sint u) sint {
+    map.Cell c = centre(us, u);
+    sint best = unit.NOBODY;
+    sint best_far = 0;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.health <= 0 or it^.side == us^.all[u].side or not threatens(us, u, i) then continue;
+        if not sight.sees(us, m, us^.all[u].side, i) then continue;
+        sint far = unit.steps(it^.x, it^.y, c.x, c.y);
+        if best != unit.NOBODY {
+            if far > best_far then continue;
+            if far == best_far and unit.apart(us, u, i) >= unit.apart(us, u, best) then continue;
+        }
+        best = i;
+        best_far = far;
+    }
+    return best;
+}
+
+# -- how far x, y is from being a good place for the guard; 0 is good: near what it
+# -- guards, and in range of the enemy if there is one. away: the cost of the way back
+proc wants as (^unit.Units us, sint u, map.Cell c, sint foe, sint x, sint y, sint away) sint {
+    if unit.steps(x, y, c.x, c.y) > rules.GUARD_NEAR then return 1000 + away;
+    if foe == unit.NOBODY then return 0;
+    sint far = unit.steps(x, y, us^.all[foe].x, us^.all[foe].y);
+    return unit.hits(us, u, far) ? 0 : 1 + far;
+}
+
+# -- the route from where the guard is now, with the movement it has left. What it
+# -- guards may move, and enemies too, so ask again on every tile
+proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Path stay = path.start(me^.x, me^.y);
+    if not me^.guards or me^.left <= 0 then return stay;
+    map.Cell c = centre(us, u);
+    sint foe = threat(us, m, u);
+    bool crowded = chase.used(us, me^.x, me^.y, u);
+    if not crowded and wants(us, u, c, foe, me^.x, me^.y, 0) == 0 then return stay;
+
+    path.Kind kind = group.travels(gs, us, u);
+    path.Reach near;    # -- where it can go now
+    path.Reach back;    # -- how far every tile is from what it guards
+    path.explore(ptrof(near), m, kind, me^.x, me^.y, me^.left);
+    path.explore(ptrof(back), m, kind, c.x, c.y, path.CANNOT - 1);
+    map.Cell best = {me^.x, me^.y};
+    sint least = path.CANNOT * 2;
+    if not crowded then least = wants(us, u, c, foe, me^.x, me^.y, back.spent[me^.y][me^.x]);
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.can_reach(ptrof(near), x, y) or chase.used(us, x, y, u) then continue;
+            sint far = wants(us, u, c, foe, x, y, back.spent[y][x]);
+            if far > least then continue;
+            if far == least {
+                if near.spent[y][x] > near.spent[best.y][best.x] then continue;
+                if near.spent[y][x] == near.spent[best.y][best.x] and cover.points(m, x, y) <= cover.points(m, best.x, best.y) then continue;
+            }
+            least = far;
+            best = {x, y};
+        }
+    }
+    return path.shortest(ptrof(near), m, best.x, best.y);
+}
+
+# export { centre; threatens; way; };
+
+# test "near what it guards it stays" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1);
+}
+
+# test "too far away it comes nearer, as far as its movement goes" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 5 and end.y == 5);
+    us.all[0].left = 20;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    end = path.last(ptrof(p));
+    assert(end.x == 7 and end.y == 5);
+}
+
+# test "it guards a place too" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    us.all[0].guards = true;
+    us.all[0].place = {5, 5};
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 3 and end.y == 5);
+}
+
+# test "it goes for an enemy that comes near, but not too far from what it guards" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 6 and end.y == 5);
+    us.all[0].left = 20;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    end = path.last(ptrof(p));
+    assert(end.x == 7 and end.y == 5);
+    us.all[2].x = 10;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    end = path.last(ptrof(p));
+    assert(p.count == 1);    # -- 5 tiles away is no threat
+}
+
+# test "of equal places it takes the one with cover" in "guard" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].guards = true;
+    us.all[0].ward = 1;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    map.Cell end = path.last(ptrof(p));
+    assert(end.x == 3 and end.y == 5);
+    us.all[0].x = 2;
+    us.all[0].y = 4;
+    us.all[0].route = path.start(2, 4);
+    map.fill(ptrof(m), 3, 5, 1, 1, map.Tile.FOREST);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    end = path.last(ptrof(p));
+    assert(end.x == 3 and end.y == 5);
+}

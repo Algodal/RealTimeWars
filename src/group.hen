@@ -138,6 +138,9 @@ proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     us^.all[u].losing = us^.all[gs^.all[g].members[0]].losing;
     us^.all[u].chase = us^.all[gs^.all[g].members[0]].chase;  # -- and has one target
     us^.all[u].seen = us^.all[gs^.all[g].members[0]].seen;
+    us^.all[u].ward = us^.all[gs^.all[g].members[0]].ward;    # -- and guards one thing, but nobody itself
+    us^.all[u].place = us^.all[gs^.all[g].members[0]].place;
+    us^.all[u].guards = us^.all[gs^.all[g].members[0]].guards and us^.all[u].ward != u;
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
     forget(gs, u);

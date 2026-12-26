@@ -37,6 +37,9 @@ type Unit as struct {
     Fire fire;
     Losing losing;
     sint chase;       # -- the enemy it was told to target, or NOBODY. Lasts over the rounds
+    bool guards;      # -- it guards something. Lasts over the rounds
+    sint ward;        # -- the unit it guards, or NOBODY: then it guards a place
+    map.Cell place;
     map.Cell seen;    # -- where that enemy was seen last
     sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
@@ -80,6 +83,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     if unit_at(us, x, y) != NOBODY then return NOBODY;
     us^.all[us^.count] = {x, y, rules.INFANTRY_MOVE, path.start(x, y)};
     us^.all[us^.count].chase = NOBODY;
+    us^.all[us^.count].ward = NOBODY;
     us^.all[us^.count].post = {x, y};
     us^.all[us^.count].health = rules.HEALTH;
     us^.all[us^.count].shown = rules.HEALTH;

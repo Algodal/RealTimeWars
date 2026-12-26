@@ -5,6 +5,7 @@
 # import module "./sight" as sight;
 # import module "./group" as group;
 # import module "./aim" as aim;
+# import module "./chase" as chase;
 
 # -- a group is one unit: all its members shoot by the same command
 proc choose as (^unit.Units us, ^group.Groups gs, sint u, unit.Fire f) {
@@ -35,7 +36,8 @@ proc say as (^unit.Unit u, unit.Says what) {
     u^.alert = rules.ALERT;
 }
 
-# -- all of it at once. Nobody chases a unit that is destroyed
+# -- all of it at once. Nobody chases or guards a unit that is
+# -- destroyed
 proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
     for 0..<us^.count -> sint i {
         if harms^[i] == 0 then continue;
@@ -46,7 +48,11 @@ proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
         harms^[i] = 0;
         if u^.health > 0 then continue;
         for 0..<us^.count -> sint k {
-            if us^.all[k].chase == i then us^.all[k].chase = unit.NOBODY;
+            if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, k); }
+            if not us^.all[k].guards or us^.all[k].ward != i then continue;
+            us^.all[k].guards = false;
+            chase.halt(us, k);
+            say(ptrof(us^.all[k]), LOST);
         }
     }
 }
