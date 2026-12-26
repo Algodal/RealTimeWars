@@ -41,6 +41,17 @@ proc is_leader as (^Groups gs, sint u) bool {
     return gs^.all[g].members[0] == u;
 }
 
+# -- how a unit travels now: a truck keeps pace with the infantry of its group, unless
+# -- it has broken off to save itself
+proc travels as (^Groups gs, ^unit.Units us, sint u) path.Kind {
+    path.Kind own = us^.all[u].kind;
+    if own != path.Kind.TRUCK or us^.all[u].broke then return own;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].kind == path.Kind.INFANTRY and together(gs, i, u) then return path.Kind.CONVOY;
+    }
+    return own;
+}
+
 # -- the member after this one, going round; the unit itself when it is alone
 proc next_member as (^Groups gs, sint u) sint {
     sint g = group_of(gs, u);
@@ -170,11 +181,29 @@ proc separate as (^Groups gs, ^unit.Units us, sint g) {
     }
 }
 
+# -- a leader that fell back alone does not take the group away from those who stayed:
+# -- when they would be cut off, the first of them leads
+proc hand_over as (^Groups gs, ^unit.Units us, sint g) {
+    sint count = gs^.all[g].count;
+    if not us^.all[gs^.all[g].members[0]].broke then return;
+    [rules.GROUP_MOST map.Cell] tiles;
+    [rules.GROUP_MOST bool] out;
+    for 0..<count -> sint i { tiles[i] = {us^.all[gs^.all[g].members[i]].x, us^.all[gs^.all[g].members[i]].y}; }
+    cut_off(ptrof(tiles), count, ptrof(out));
+    for 0..<count -> sint i {
+        if not out[i] or us^.all[gs^.all[g].members[i]].broke then continue;
+        lead(gs, gs^.all[g].members[i]);
+        return;
+    }
+}
+
 # -- the round is over and everybody stands still: see who is cut off, and who is
 # -- back. One that comes back can bring the next one within reach
 proc settle as (^Groups gs, ^unit.Units us) {
     for 0..<MAX_GROUPS -> sint g {
-        if gs^.all[g].count > 0 then separate(gs, us, g);
+        if gs^.all[g].count == 0 then continue;
+        hand_over(gs, us, g);
+        separate(gs, us, g);
     }
     bool more = true;
     loop more {
@@ -203,7 +232,7 @@ proc lead as (^Groups gs, sint u) bool {
     return true;
 }
 
-# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; NONE; Group; Groups; group_of; together; is_leader; next_member; create; taken; can_join; join; leave; lead; };
+# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; NONE; Group; Groups; group_of; together; travels; is_leader; next_member; create; taken; can_join; join; leave; lead; };
 
 # test "a unit starts in no group and can make one of its own" in "group" {
     map.Map m;
@@ -568,4 +597,59 @@ proc lead as (^Groups gs, sint u) bool {
     assert(not join(ptrof(gs), ptrof(us), 0, 1));
     assert(join(ptrof(gs), ptrof(us), 0, 2));
     assert(us.all[2].fire == unit.Fire.ON_SIGHT);
+}
+
+# test "a leader that falls back leaves the group to those who stay" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    us.all[0].x = 1;
+    us.all[0].broke = true;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 2 and is_leader(ptrof(gs), 1) and together(ptrof(gs), 1, 2));
+    assert(lost_from(ptrof(gs), 0) == 0 and us.all[0].says == unit.Says.LEFT);
+    us.all[0].x = 5;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 3 and is_leader(ptrof(gs), 1));
+}
+
+# test "it goes on leading while they are still together" in "separation" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    us.all[0].x = 4;
+    us.all[0].broke = true;
+    settle(ptrof(gs), ptrof(us));
+    assert(gs.all[0].count == 2 and is_leader(ptrof(gs), 0));
+}
+
+# test "a truck keeps pace with infantry, but not alone, with trucks, or when it falls back" in "convoy" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.become(ptrof(us.all[1]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    create(ptrof(gs), 0);
+    join(ptrof(gs), ptrof(us), 0, 1);
+    assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.TRUCK and travels(ptrof(gs), ptrof(us), 2) == path.Kind.INFANTRY);
+    join(ptrof(gs), ptrof(us), 0, 2);
+    assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.CONVOY and travels(ptrof(gs), ptrof(us), 2) == path.Kind.INFANTRY);
+    us.all[0].broke = true;
+    assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.TRUCK);
 }

@@ -6,7 +6,7 @@ sint MAX_STEPS  as 32;
 sint CANNOT     as rules.NO;     # -- the cost of a tile that cannot be entered
 
 # -- how it travels decides what every tile costs
-type Kind as enum { INFANTRY, TRUCK };
+type Kind as enum { INFANTRY, TRUCK, CONVOY };    # -- CONVOY: a truck that keeps pace with infantry
 
 # -- a route: cells[0] is where the unit stands, cells[count - 1] where it ends
 type Path as struct {
@@ -32,6 +32,11 @@ proc last as (^Path p) map.Cell then return p^.cells[p^.count - 1];
 proc cost as (^map.Map m, Kind k, sint x, sint y) sint {
     rules.Ground g = rules.ground[sint(map.tile_at(m, x, y))];
     if k == Kind.TRUCK then return g.truck;
+    if k == Kind.CONVOY {
+        # -- the part of its movement that infantry needs of its own, if that is more
+        sint walk = g.infantry * rules.TRUCK_MOVE / rules.INFANTRY_MOVE;
+        return g.truck == rules.NO or walk < g.truck ? g.truck : walk;
+    }
     return g.infantry;
 }
 
@@ -351,4 +356,15 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, Kind k, sint move, sint x, sint y
     assert(nowhere(ptrof(r)));
     explore(ptrof(r), ptrof(m), INFANTRY, 5, 5, 1);
     assert(not nowhere(ptrof(r)));
+}
+
+# test "a truck in a convoy is never quicker than infantry" in "convoy" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    map.fill(ptrof(m), 1, 0, 1, 1, map.Tile.ROAD);
+    map.fill(ptrof(m), 2, 0, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 3, 0, 1, 1, map.Tile.MARSH);
+    map.fill(ptrof(m), 4, 0, 1, 1, map.Tile.MOUNTAIN);
+    assert(cost(ptrof(m), CONVOY, 0, 0) == 2 and cost(ptrof(m), CONVOY, 1, 0) == 2 and cost(ptrof(m), CONVOY, 2, 0) == 3);
+    assert(cost(ptrof(m), CONVOY, 3, 0) == 4 and cost(ptrof(m), CONVOY, 4, 0) == CANNOT);
 }

@@ -3,6 +3,7 @@
 # import module "./path" as path;
 # import module "./unit" as unit;
 # import module "./sight" as sight;
+# import module "./group" as group;
 
 # -- another unit stands there or is going there
 proc used as (^unit.Units us, sint x, sint y, sint but) bool {
@@ -23,8 +24,9 @@ proc enough as (^unit.Units us, sint u, bool seen, sint away) bool {
 # -- the route from where the unit is now, with the movement it has left this round:
 # -- to the nearest free tile it can shoot its target from, or else to the free tile
 # -- that brings it closest. The target may move, so ask again on every tile
-proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
+proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
+    path.Kind kind = group.travels(gs, us, u);
     path.Path stay = path.start(me^.x, me^.y);
     if me^.chase == unit.NOBODY or me^.left <= 0 then return stay;
     map.Cell foe = me^.seen;    # -- hidden: go to where it was seen last
@@ -34,8 +36,8 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
-    path.explore(ptrof(near), m, me^.kind, me^.x, me^.y, me^.left);
-    path.explore(ptrof(far), m, me^.kind, foe.x, foe.y, path.CANNOT - 1);
+    path.explore(ptrof(near), m, kind, me^.x, me^.y, me^.left);
+    path.explore(ptrof(far), m, kind, foe.x, foe.y, path.CANNOT - 1);
     map.Cell best = {me^.x, me^.y};
     sint best_far = path.CANNOT;
     for 0..<m^.rows -> sint y {
@@ -43,7 +45,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
             if not path.can_reach(ptrof(near), x, y) or used(us, x, y, u) then continue;
             # -- from the target it was the cost of x, y too, but the unit is there already
             sint d = far.spent[y][x];
-            if d != path.CANNOT then d -= path.cost(m, me^.kind, x, y);
+            if d != path.CANNOT then d -= path.cost(m, kind, x, y);
             if enough(us, u, seen, unit.steps(x, y, foe.x, foe.y)) then d = -1;    # -- near enough: better than the tile before it
             if d > best_far or (d == best_far and near.spent[y][x] >= near.spent[best.y][best.x]) then continue;
             best_far = d;
@@ -100,12 +102,13 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 3, 5);
     unit.add(ptrof(us), ptrof(m), 7, 5);
     us.all[1].side = unit.Side.RED;
     us.all[0].chase = 1;
     us.all[0].left = 5;
-    path.Path p = way(ptrof(us), ptrof(m), 0);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     assert(p.count == 3 and unit.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 2);
 }
 
@@ -113,12 +116,13 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 5, 5);
     unit.add(ptrof(us), ptrof(m), 7, 5);
     us.all[1].side = unit.Side.RED;
     us.all[0].chase = 1;
     us.all[0].left = 3;
-    path.Path p = way(ptrof(us), ptrof(m), 0);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     assert(p.count == 1);
 }
 
@@ -126,6 +130,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 3, 5);
     unit.add(ptrof(us), ptrof(m), 9, 5);
     us.all[1].side = unit.Side.RED;
@@ -135,7 +140,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     us.all[0].left = 3;
     us.all[3].route.count = 2;
     us.all[3].route.cells[1] = {5, 4};
-    path.Path p = way(ptrof(us), ptrof(m), 0);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     map.Cell end = path.last(ptrof(p));
     assert(not (end.x == 6 and end.y == 5) and not (end.x == 5 and end.y == 4));
     assert(end.x == 5 and end.y == 6 or end.x == 4 and end.y != 5 or end.x == 5 and end.y == 5);
@@ -145,15 +150,16 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 3, 5);
     unit.add(ptrof(us), ptrof(m), 9, 5);
     us.all[1].side = unit.Side.RED;
     us.all[0].left = 3;
-    path.Path p = way(ptrof(us), ptrof(m), 0);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     assert(p.count == 1);
     us.all[0].chase = 1;
     us.all[0].left = 0;
-    p = way(ptrof(us), ptrof(m), 0);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     assert(p.count == 1);
 }
 
@@ -162,6 +168,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.clear(ptrof(m), 20, 10);
     map.fill(ptrof(m), 4, 3, 2, 6, map.Tile.MOUNTAIN);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 2, 5);
     unit.become(ptrof(us.all[0]), TRUCK);
     unit.add(ptrof(us), ptrof(m), 9, 5);
@@ -169,7 +176,7 @@ proc blocked as (^unit.Units us, sint u) bool {
     us.all[0].chase = 1;
     for 0..<4 {
         us.all[0].left = 6;
-        path.Path p = way(ptrof(us), ptrof(m), 0);
+        path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
         map.Cell end = path.last(ptrof(p));
         us.all[0].x = end.x;
         us.all[0].y = end.y;
@@ -183,12 +190,13 @@ proc blocked as (^unit.Units us, sint u) bool {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 5, 5);
     unit.add(ptrof(us), ptrof(m), 6, 5);
     us.all[1].side = unit.Side.RED;
     us.all[0].weapon = {3, 5, 50};
     us.all[0].chase = 1;
-    path.Path p = way(ptrof(us), ptrof(m), 0);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
     map.Cell end = path.last(ptrof(p));
     assert(unit.steps(end.x, end.y, 6, 5) == 3);
 }
