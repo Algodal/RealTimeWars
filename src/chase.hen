@@ -73,11 +73,12 @@ proc halt as (^unit.Units us, sint u) {
     }
 }
 
-# -- the way to the nearest tile no other unit stands on or is going to
-proc aside as (^unit.Units us, ^map.Map m, sint u) path.Path {
+# -- the way to the nearest tile no other unit stands on or is going to, with the movement
+# -- it has left. It stays when there is none
+proc aside as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
     path.Reach r;
-    path.explore(ptrof(r), m, me^.kind, me^.x, me^.y, path.MAX_STEPS);
+    path.explore(ptrof(r), m, group.travels(gs, us, u), me^.x, me^.y, me^.left);
     map.Cell best = {me^.x, me^.y};
     sint cost = path.CANNOT;
     for 0..<m^.rows -> sint y {

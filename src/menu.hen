@@ -1,4 +1,4 @@
-# -- The menu a right click opens on a unit: what it offers and where. No SDL.
+# -- The menu a right click opens, on a unit or on a tile: what it offers and where. No SDL.
 # import module "./map" as map;
 # import module "./unit" as unit;
 # import module "./group" as group;
@@ -7,7 +7,23 @@ r032 WIDTH  as 400.0;    # -- pixels on the 1920 x 1080 screen
 r032 HEIGHT as 44.0;     # -- of one item
 sint MOST   as 17;       # -- items at most; groups to join past that are left out
 
-type Action as enum { MOVE, HOLD, GUARD, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING };    # -- FORGET: do not join the old group again
+# -- of a unit. FORGET: do not join the old group again. Then of a tile, for the selected
+# -- unit: go there, attack the enemy on it, attack the location, chase that enemy, guard it.
+# -- Then of the game
+type Action as enum {
+    MOVE, ATTACK, HOLD, GUARD, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING,
+    GO, STRIKE, SHELL, CHASE, WARD,
+    PLAY, FULLSCREEN, QUIT
+};
+
+# -- what can be done with a tile now
+type Can as struct {
+    bool select;     # -- a unit is selected
+    bool go;         # -- it can be sent there
+    bool strike;     # -- it can attack there from the end of its move
+    bool ward;       # -- it can be told to guard it
+    bool play;       # -- a round can begin
+};
 
 type Item as struct {
     Action act;
@@ -19,7 +35,9 @@ type Item as struct {
 
 type Menu as struct {
     bool open;
-    sint unit;     # -- whose menu it is
+    sint unit;     # -- whose menu it is, or NOBODY: the menu of a tile
+    map.Cell cell; # -- that tile
+    sint foe;      # -- the enemy seen on it, or NOBODY
     r032 x, y;     # -- its top left corner
     sint count;
     [MOST Item] items;
@@ -46,13 +64,14 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
     m^.count = 0;
     bool grouped = group.group_of(gs, u) != group.NONE;
     put(m, MOVE, group.NONE, true);
+    put(m, ATTACK, group.NONE, true);
     put(m, HOLD, group.NONE, true);
     put(m, GUARD, group.NONE, true);
     put(m, CREATE, group.NONE, not grouped);
     for 0..<group.MAX_GROUPS -> sint g {
         if m^.count < MOST - 6 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
     }
-    if m^.count == 4 then put(m, JOIN, group.NONE, false);    # -- no group to join
+    if m^.count == 5 then put(m, JOIN, group.NONE, false);    # -- no group to join
     sint old = group.lost_from(gs, u);
     if old == group.NONE { put(m, LEAVE, group.NONE, grouped); } else { put(m, FORGET, old, true); }
     put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
@@ -65,6 +84,33 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
 # -- open it at a pixel, moved so that all of it is on the screen
 proc show as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u, r032 px, r032 py, r032 screen_w, r032 screen_h) {
     fill(m, gs, us, u);
+    open_at(m, px, py, screen_w, screen_h);
+}
+
+# -- the menu of a tile: what the selected unit can do there, and the game's own items
+proc fill_tile as (^Menu m, map.Cell c, sint foe, Can can) {
+    m^.unit = unit.NOBODY;
+    m^.cell = c;
+    m^.foe = foe;
+    m^.count = 0;
+    if can.select {
+        if foe == unit.NOBODY then put(m, GO, group.NONE, can.go);
+        if foe != unit.NOBODY then put(m, STRIKE, group.NONE, can.strike);
+        put(m, SHELL, group.NONE, can.strike);
+        if foe != unit.NOBODY then put(m, CHASE, group.NONE, true);
+        if foe == unit.NOBODY then put(m, WARD, group.NONE, can.ward);
+    }
+    put(m, PLAY, group.NONE, can.play);
+    put(m, FULLSCREEN, group.NONE, true);
+    put(m, QUIT, group.NONE, true);
+}
+
+proc show_tile as (^Menu m, map.Cell c, sint foe, Can can, r032 px, r032 py, r032 screen_w, r032 screen_h) {
+    fill_tile(m, c, foe, can);
+    open_at(m, px, py, screen_w, screen_h);
+}
+
+proc open_at as (^Menu m, r032 px, r032 py, r032 screen_w, r032 screen_h) {
     m^.open = true;
     m^.x = px;
     m^.y = py;
@@ -89,7 +135,7 @@ proc find as (^Menu m, Action act) sint {
     return -1;
 }
 
-# export { WIDTH; HEIGHT; Action; Item; Menu; fill; show; item_at; find; };
+# export { WIDTH; HEIGHT; Action; Item; Menu; Can; fill; show; show_tile; item_at; find; };
 
 # test "a unit alone can move or make a group" in "menu" {
     map.Map m;
@@ -99,10 +145,10 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 11);
-    assert(n.items[9].losing == unit.Losing.FALL_BACK and n.items[10].losing == unit.Losing.FIGHT);
-    assert(n.items[7].fire == unit.Fire.RETURN and n.items[8].fire == unit.Fire.ON_SIGHT);
-    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), HOLD) == 1 and find(ptrof(n), GUARD) == 2 and find(ptrof(n), CREATE) == 3);
+    assert(n.count == 12);
+    assert(n.items[10].losing == unit.Losing.FALL_BACK and n.items[11].losing == unit.Losing.FIGHT);
+    assert(n.items[8].fire == unit.Fire.RETURN and n.items[9].fire == unit.Fire.ON_SIGHT);
+    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), ATTACK) == 1 and find(ptrof(n), HOLD) == 2 and find(ptrof(n), GUARD) == 3 and find(ptrof(n), CREATE) == 4);
     assert(find(ptrof(n), JOIN) == -1 and find(ptrof(n), LEAVE) == -1 and find(ptrof(n), LEAD) == -1);
 }
 
@@ -118,9 +164,9 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     for 1..<4 -> sint i { group.create(ptrof(gs), i); }
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 12);    # -- groups 0 and 1, not the far one
-    assert(n.items[4].group == 0 and n.items[5].group == 1);
-    assert(find(ptrof(n), JOIN) == 4);
+    assert(n.count == 13);    # -- groups 0 and 1, not the far one
+    assert(n.items[5].group == 0 and n.items[6].group == 1);
+    assert(find(ptrof(n), JOIN) == 5);
 }
 
 # test "a leader can leave but not lead again; a member can do both" in "menu" {
@@ -147,7 +193,7 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 1900.0, 1070.0, 1920.0, 1080.0);
-    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 11);
+    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 12);
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 300.0, 200.0, 1920.0, 1080.0);
     assert(n.x == 300.0 and n.y == 200.0);
 }
@@ -164,7 +210,7 @@ proc find as (^Menu m, Action act) sint {
     assert(item_at(ptrof(n), 301.0, 201.0) == 0);
     assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 4.5) == 4);
     assert(item_at(ptrof(n), 299.0, 201.0) == -1);
-    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 11.5) == -1);
+    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 12.5) == -1);
 }
 
 # test "a lost unit can be told not to come back, or be added by hand" in "menu" {
@@ -189,4 +235,28 @@ proc find as (^Menu m, Action act) sint {
     group.forget(ptrof(gs), 1);
     fill(ptrof(n), ptrof(gs), ptrof(us), 1);
     assert(find(ptrof(n), FORGET) == -1);
+}
+
+# test "a tile offers what the selected unit can do there" in "menu" {
+    Menu n;
+    Can can = {true, true, false, true, true};
+    show_tile(ptrof(n), {4, 5}, unit.NOBODY, can, 0.0, 0.0, 1920.0, 1080.0);
+    assert(n.open and n.unit == unit.NOBODY and n.cell.x == 4 and n.cell.y == 5);
+    assert(find(ptrof(n), GO) == 0 and find(ptrof(n), WARD) != -1 and find(ptrof(n), PLAY) != -1);
+    assert(find(ptrof(n), SHELL) == -1 and find(ptrof(n), STRIKE) == -1 and find(ptrof(n), CHASE) == -1);
+}
+
+# test "an enemy can be attacked, its tile too, or be chased" in "menu" {
+    Menu n;
+    Can can = {true, false, true, true, true};
+    show_tile(ptrof(n), {4, 5}, 3, can, 0.0, 0.0, 1920.0, 1080.0);
+    assert(n.foe == 3 and find(ptrof(n), STRIKE) == 0 and find(ptrof(n), SHELL) == 1 and find(ptrof(n), CHASE) == 2);
+    assert(find(ptrof(n), GO) == -1 and find(ptrof(n), WARD) == -1);
+}
+
+# test "with nobody selected a tile offers only the game's own items" in "menu" {
+    Menu n;
+    Can can;
+    show_tile(ptrof(n), {4, 5}, 3, can, 0.0, 0.0, 1920.0, 1080.0);
+    assert(n.count == 3 and find(ptrof(n), PLAY) == -1 and find(ptrof(n), FULLSCREEN) == 1 and find(ptrof(n), QUIT) == 2);
 }

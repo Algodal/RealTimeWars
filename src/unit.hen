@@ -14,6 +14,9 @@ type Fire as enum { RETURN, ON_SIGHT };
 # -- what it does when it is losing: retreat, or stay and fight from better cover
 type Losing as enum { FALL_BACK, FIGHT };
 
+# -- what it was told to attack once its move is over: nothing, an enemy, or a location
+type Goal as enum { NONE, FOE, TILE };
+
 # -- what the alert over its head tells: about its group, then about its shooting
 type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES, LOST, DESTROYED, RETREATS };    # -- LOST: its target
 
@@ -40,10 +43,15 @@ type Unit as struct {
     bool guards;      # -- it guards something. Lasts over the rounds
     sint ward;        # -- the unit it guards, or NOBODY: then it guards a place
     map.Cell place;
+    Goal goal;        # -- what to attack at the end of its move. For one round, one attack
+    sint prey;        # -- that enemy
+    map.Cell mark;    # -- that location, or where the enemy was when it was chosen
     map.Cell seen;    # -- where that enemy was seen last
     sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
     sint left;        # -- the movement it has left
+    bool sent;        # -- the player sent it somewhere, and no enemy stopped it on the way
+    bool told;        # -- the player chose what it attacks
     bool slips;       # -- on its first step from where the round began: no shots at it or from it
     bool attacked;    # -- just now
     bool hit;         # -- just now, by an attack or a shot back
@@ -54,6 +62,7 @@ type Unit as struct {
     bool covering;    # -- it is stepping to cover, not following an order
     sint target;      # -- the enemy it has attacked, or NOBODY
     sint answer;      # -- the enemy it has shot back at, or NOBODY
+    bool wasted;      # -- its attack went to a location where nobody was
 };
 
 type Units as struct {
@@ -77,6 +86,14 @@ proc hits as (^Units us, sint u, sint away) bool {
     return away >= us^.all[u].weapon.nearest and away <= us^.all[u].weapon.farthest;
 }
 
+# -- its move is over and what it was told to attack is in range: it keeps its shot for that
+proc ready as (^Units us, sint u) bool {
+    ^Unit me = ptrof(us^.all[u]);
+    if me^.goal == Goal.NONE or me^.route.count > 1 then return false;
+    if me^.goal == Goal.TILE then return hits(us, u, steps(me^.x, me^.y, me^.mark.x, me^.mark.y));
+    return hits(us, u, apart(us, u, me^.prey));
+}
+
 # -- put a new unit on a tile. NOBODY if the tile is taken or outside the map,
 # -- or there is no room for more units
 proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
@@ -85,6 +102,7 @@ proc add as (^Units us, ^map.Map m, sint x, sint y) sint {
     us^.all[us^.count] = {x, y, rules.INFANTRY_MOVE, path.start(x, y)};
     us^.all[us^.count].chase = NOBODY;
     us^.all[us^.count].ward = NOBODY;
+    us^.all[us^.count].prey = NOBODY;
     us^.all[us^.count].post = {x, y};
     us^.all[us^.count].health = rules.HEALTH;
     us^.all[us^.count].shown = rules.HEALTH;
@@ -118,7 +136,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { steps; apart; hits; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; hits; ready; Goal; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

@@ -48,6 +48,7 @@ proc force as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^
     for 0..<us^.count -> sint i {
         if i != u and not group.together(gs, i, u) then continue;
         if us^.all[i].health <= 0 or us^.all[i].target != unit.NOBODY then continue;
+        if i != u and us^.all[i].goal != unit.Goal.NONE then continue;    # -- it keeps its shot
         if may_attack(us, gs, m, i, foe, now) then sum += harm(us, m, i, foe);
     }
     return sum;
@@ -59,10 +60,32 @@ proc shots as (^unit.Units us, ^map.Map m, sint u, sint foe, sint left) sint {
     return one > 0 ? (left + one - 1) / one : NEVER;
 }
 
-# -- the enemy a unit attacks now, or NOBODY: the one it was told to target; else one
+# -- the enemy on the location it was told to attack, seen or not
+proc on_mark as (^unit.Units us, sint u) sint {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.side == me^.side or it^.health <= 0 or it^.slips then continue;
+        if it^.x == me^.mark.x and it^.y == me^.mark.y then return i;
+    }
+    return unit.NOBODY;
+}
+
+# -- the enemy a unit attacks now, or NOBODY. Told what to attack after its move, it
+# -- keeps its shot until then; if that is not in range, it goes by its command.
+# -- Otherwise: the one it was told to chase; else one
 # -- its group can destroy at once; the one it takes the fewest shots to destroy; the
 # -- closest. An enemy the group already aims enough shots at is left alone
 proc choice as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, ^[unit.MAX_UNITS bool] now) sint {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    if me^.goal != unit.Goal.NONE {
+        if me^.route.count > 1 or me^.slips then return unit.NOBODY;
+        if unit.ready(us, u) {
+            if me^.goal == unit.Goal.TILE then return on_mark(us, u);
+            if can_hit(us, m, u, me^.prey) then return me^.prey;
+            if us^.all[me^.prey].slips then return unit.NOBODY;    # -- it may still be in range after its step
+        }
+    }
     sint best = unit.NOBODY;
     sint best_shots = 0;
     bool best_falls = false;

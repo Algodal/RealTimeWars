@@ -41,11 +41,11 @@ proc is_leader as (^Groups gs, sint u) bool {
     return gs^.all[g].members[0] == u;
 }
 
-# -- how a unit travels now: a truck keeps pace with the infantry of its group, unless
-# -- it has broken off to save itself
+# -- how a unit travels now: a truck keeps pace with the infantry of its group.
+# -- Falling back too: its movement is worth the same all round
 proc travels as (^Groups gs, ^unit.Units us, sint u) path.Kind {
     path.Kind own = us^.all[u].kind;
-    if own != path.Kind.TRUCK or us^.all[u].broke then return own;
+    if own != path.Kind.TRUCK then return own;
     for 0..<us^.count -> sint i {
         if us^.all[i].kind == path.Kind.INFANTRY and together(gs, i, u) then return path.Kind.CONVOY;
     }
@@ -638,7 +638,7 @@ proc lead as (^Groups gs, sint u) bool {
     assert(gs.all[0].count == 2 and is_leader(ptrof(gs), 0));
 }
 
-# test "a truck keeps pace with infantry, but not alone, with trucks, or when it falls back" in "convoy" {
+# test "a truck keeps pace with infantry, also when it falls back, but not alone or with trucks" in "convoy" {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
@@ -654,5 +654,5 @@ proc lead as (^Groups gs, sint u) bool {
     join(ptrof(gs), ptrof(us), 0, 2);
     assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.CONVOY and travels(ptrof(gs), ptrof(us), 2) == path.Kind.INFANTRY);
     us.all[0].broke = true;
-    assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.TRUCK);
+    assert(travels(ptrof(gs), ptrof(us), 0) == path.Kind.CONVOY);
 }

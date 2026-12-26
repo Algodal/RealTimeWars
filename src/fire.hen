@@ -19,6 +19,7 @@ proc begin as (^unit.Units us) {
     for 0..<us^.count -> sint i {
         us^.all[i].target = unit.NOBODY;
         us^.all[i].answer = unit.NOBODY;
+        us^.all[i].wasted = false;
         if us^.all[i].loud > 0 then us^.all[i].loud -= 1;
     }
 }
@@ -48,6 +49,10 @@ proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
         harms^[i] = 0;
         if u^.health > 0 then continue;
         for 0..<us^.count -> sint k {
+            if us^.all[k].goal == unit.Goal.FOE and us^.all[k].prey == i {
+                us^.all[k].goal = unit.Goal.NONE;
+                if us^.all[k].health > 0 then say(ptrof(us^.all[k]), LOST);
+            }
             if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, k); }
             if not us^.all[k].guards or us^.all[k].ward != i then continue;
             us^.all[k].guards = false;
@@ -68,7 +73,7 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     [unit.MAX_UNITS sint] harms;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
-        if u^.health <= 0 or u^.target != unit.NOBODY then continue;
+        if u^.health <= 0 or u^.target != unit.NOBODY or u^.wasted then continue;
         u^.target = aim.choice(us, gs, m, i, ptrof(now));
         if u^.target == unit.NOBODY then continue;
         any = true;
@@ -87,6 +92,7 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     }
     for 0..<us^.count -> sint i {
         if not now[i] then continue;
+        us^.all[i].goal = unit.Goal.NONE;
         us^.all[i].loud = rules.GIVEN_AWAY + 1;    # -- only now, or it would matter who comes first
         if first[i] { say(ptrof(us^.all[i]), STRIKES); } else { say(ptrof(us^.all[i]), FIRES); }
     }
@@ -110,7 +116,23 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     return any;
 }
 
-# export { choose; begin; shoot; };
+# -- all moves are over and nobody came to the locations still aimed at: those shots are
+# -- fired all the same, and give the units away. True when there are any
+proc waste as (^unit.Units us) bool {
+    bool any = false;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.health <= 0 or u^.goal != unit.Goal.TILE or u^.target != unit.NOBODY or not unit.ready(us, i) then continue;
+        u^.goal = unit.Goal.NONE;
+        u^.wasted = true;
+        u^.loud = rules.GIVEN_AWAY + 1;
+        say(u, FIRES);
+        any = true;
+    }
+    return any;
+}
+
+# export { choose; begin; shoot; waste; };
 
 # test "shoot on sight: it attacks in range, and the other shoots back" in "fire" {
     map.Map m;
@@ -524,4 +546,18 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     shoot(ptrof(us), ptrof(gs), ptrof(m));
     assert(us.all[0].target == 1 and us.all[1].answer == unit.NOBODY);
     assert(us.all[0].health == 100 and us.all[1].health == 50);
+}
+
+# test "when the enemy it was told to attack is destroyed it is free again" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 1;
+    [unit.MAX_UNITS sint] harms;
+    harms[1] = rules.HEALTH;
+    hurt(ptrof(us), ptrof(harms));
+    assert(us.all[0].goal == unit.Goal.NONE and us.all[0].says == unit.Says.LOST);
 }
