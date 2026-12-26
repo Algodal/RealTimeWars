@@ -105,7 +105,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 - Every shot is seen flying, and the round waits until the last one has landed. **(Decided)**
 - **The first step is free:** a unit that moves when the round begins neither shoots nor is shot at until
   it has made its first step. So stepping out of range works, and is the only way a shot does not come.
-  Running past enemies stays dangerous. **(To test)**
+  Running past enemies stays dangerous. **(Decided)**
 - "In range" is a matter of the weapon: each has a nearest and a farthest distance. One made for long
   range cannot shoot at what is close, nor shoot back at it. **(Decided)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
