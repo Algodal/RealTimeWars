@@ -30,6 +30,8 @@ proc begin as (^Round r, ^unit.Units us) {
         us^.all[i].left = us^.all[i].move;
         us^.all[i].attacked = false;
         us^.all[i].stopped = false;
+        us^.all[i].sent = us^.all[i].route.count > 1;
+        us^.all[i].told = us^.all[i].goal != unit.Goal.NONE;
         us^.all[i].covering = false;
         us^.all[i].slips = true;    # -- until it turns out to stand still, or has made a step
     }
@@ -99,10 +101,12 @@ proc move_all as (^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) bool {
     return false;
 }
 
-# -- on a tile, before the next step: a unit that is losing gets away; a chase or a
+# -- on a tile, before the next step: a unit that is losing stops, and gets away once
+# -- the shot has landed; a chase or a
 # -- guard looks again, and a chase gives up a target that has hidden
 proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     ^unit.Unit u = ptrof(us^.all[i]);
+    if u^.breaks and u^.landing > 0.0 { u^.route = path.start(u^.x, u^.y); return; }
     if u^.breaks {
         u^.breaks = false;
         u^.route = retreat.way(us, gs, m, i);
@@ -169,6 +173,9 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     if r^.shots > 0.0 then done = false;
     if retreat.start(us, m) then done = false;
     if cover.take(us, gs, m) then done = false;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].health > 0 and us^.all[i].breaks then done = false;    # -- it is still to go
+    }
     if done and fire.waste(us) { r^.shots = rules.SHOT_TIME; done = false; }
     if not done then return;
     for 0..<us^.count -> sint i { us^.all[i].goal = unit.Goal.NONE; }    # -- for one round only
@@ -1520,4 +1527,198 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     assert(not r.running and us.all[0].goal == unit.Goal.NONE);
     assert(us.all[0].wasted and us.all[0].loud > 0 and us.all[0].target == unit.NOBODY);
     assert(us.all[1].health == 100);
+}
+
+# test "sent to attack, it stays and attacks" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 10;
+    us.all[0].route.count = 3;
+    for 0..<3 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 1;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].y == 5 and us.all[1].health < 100);
+}
+
+# test "sent next to an enemy, it attacks and stays too" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 10;
+    us.all[0].route.count = 3;
+    for 0..<3 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].y == 5 and us.all[1].health < 100);
+}
+
+# test "told to attack from where it is, it does not step back" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 10;
+    us.all[0].goal = unit.Goal.FOE;
+    us.all[0].prey = 1;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].y == 5 and us.all[1].health < 100);
+}
+
+# test "sent somewhere and shot at from afar, it takes cover with what it has left" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 10;
+    us.all[0].route.count = 3;
+    for 0..<3 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].y == 4 and us.all[0].left == 0);
+}
+
+# test "it reacts when the shot has landed, not before" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].weapon.damage = 10;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+        if us.all[0].landing > 0.0 then assert(us.all[0].along == 0.0 and us.all[0].y == 5);
+    }
+    assert(not r.running);
+    assert(us.all[0].y == 4);
+}
+
+# test "stopped on the tile of a friend, it does not step aside without the movement for it" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    map.fill(ptrof(m), 4, 4, 2, 3, map.Tile.MARSH);
+    map.fill(ptrof(m), 5, 5, 1, 1, map.Tile.PLAIN);
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[0].move = 4;
+    us.all[0].route.count = 4;
+    for 0..<4 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 10, 5);
+    us.all[2].side = unit.Side.RED;
+    us.all[2].move = 4;
+    us.all[2].route.count = 5;
+    for 0..<5 -> sint i { us.all[2].route.cells[i] = {10 - i, 5}; }
+    for 0..<3 -> sint i { us.all[i].weapon.damage = 0; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+    }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].left == 1 and us.all[2].x == 7);
+}
+
+# test "in many random rounds nobody moves faster or further than it can" in "react" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    map.fill(ptrof(m), 3, 2, 2, 2, map.Tile.FOREST);
+    map.fill(ptrof(m), 7, 4, 2, 2, map.Tile.FOREST);
+    map.fill(ptrof(m), 5, 0, 1, 8, map.Tile.ROAD);
+    unit.Units us;
+    group.Groups gs;
+    sint seed = 7;
+    for 0..<10 -> sint i {
+        sint u = unit.add(ptrof(us), ptrof(m), i < 5 ? 2 : 9, i - i / 5 * 5 + 1);
+        if i >= 5 then us.all[u].side = unit.Side.RED;
+        us.all[u].weapon.damage = 8;
+        if i == 1 or i == 7 then unit.become(ptrof(us.all[u]), path.Kind.TRUCK);
+        if i == 3 then us.all[u].fire = unit.Fire.ON_SIGHT;
+    }
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Round r;
+    for 0..<14 {
+        for 0..<10 -> sint i {    # -- some go somewhere, some attack something
+            ^unit.Unit u = ptrof(us.all[i]);
+            if u^.gone then continue;
+            seed = (seed * 1103 + 12345) - (seed * 1103 + 12345) / 65536 * 65536;
+            sint x = seed / 7 - seed / 7 / 12 * 12;
+            sint y = seed / 91 - seed / 91 / 8 * 8;
+            path.Reach reach;
+            path.explore(ptrof(reach), ptrof(m), group.travels(ptrof(gs), ptrof(us), i), u^.x, u^.y, u^.move);
+            u^.route = path.start(u^.x, u^.y);
+            if path.can_reach(ptrof(reach), x, y) and not chase.used(ptrof(us), x, y, i) then u^.route = path.shortest(ptrof(reach), ptrof(m), x, y);
+            if x > 6 { u^.goal = unit.Goal.TILE; u^.mark = {y, x - 5}; }
+        }
+        begin(ptrof(r), ptrof(us));
+        [10 r032] walked;    # -- in points of movement
+        sint k = 0;
+        loop r.running and k < 1000 {
+            [10 Spot] was;
+            for 0..<10 -> sint i { was[i] = spot(ptrof(us), i); }
+            advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.02);
+            k += 1;
+            for 0..<10 -> sint i {
+                ^unit.Unit u = ptrof(us.all[i]);
+                if u^.gone then continue;
+                assert(u^.left >= 0);
+                Spot now = spot(ptrof(us), i);
+                r032 dx = now.x - was[i].x;
+                r032 dy = now.y - was[i].y;
+                r032 gone = (dx < 0.0 ? -dx : dx) + (dy < 0.0 ? -dy : dy);
+                bool slow = u^.kind == path.Kind.INFANTRY or group.travels(ptrof(gs), ptrof(us), i) == path.Kind.CONVOY;
+                r032 least = u^.kind == path.Kind.TRUCK and slow ? 2.0 : 1.0;    # -- the cheapest tile
+                walked[i] += gone * least;
+                assert(gone * least <= 0.02 * u^.move / rules.PACE + 0.001);
+                assert(walked[i] <= u^.move + 0.01);
+            }
+        }
+        assert(not r.running);
+    }
 }

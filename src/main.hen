@@ -223,6 +223,10 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
 
     if k == sdl.SDLK_ESCAPE then undo();
     if not game.running {
+        if k == sdl.SDLK_BACKSPACE {
+            popup.open = false;
+            order.cancel(ptrof(orders), ptrof(units), ptrof(groups));
+        }
         if k == sdl.SDLK_M then shortcut(MOVE);
         if k == sdl.SDLK_F then shortcut(ATTACK);
         if k == sdl.SDLK_G then shortcut(CREATE);

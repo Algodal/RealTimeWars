@@ -344,6 +344,12 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
 # -- let go of the unit; an arrow whose order was not given is dropped
 proc let_go as (^Orders o) { o^.active = false; o^.choosing = false; }
 
+# -- take back all of it at once: the attack, the move and the selection
+proc cancel as (^Orders o, ^unit.Units us, ^group.Groups gs) {
+    if o^.active then clear(us, gs, o^.selected);
+    let_go(o);
+}
+
 # -- take back the last choice: what to attack, then the order, then pin by pin, then the
 # -- selection
 proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
@@ -363,7 +369,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1367,4 +1373,20 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(o.given and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 3 and path.last(ptrof(us.all[0].route)).y == 7);
     restart(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
     assert(o.active and not o.given and us.all[0].route.count == 1);
+}
+
+# test "cancel takes back the attack, the move and the selection at once" in "attack" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    cancel(ptrof(o), ptrof(us), ptrof(gs));
+    assert(not o.active and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 1);
 }

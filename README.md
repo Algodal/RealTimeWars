@@ -43,6 +43,7 @@ to the test list in `CMakeLists.txt`.
 | Left click an enemy before choosing where to go | chase it: follow and attack it, round after round |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the last tile is the one where the movement runs out |
 | Esc | undo the last choice: what to attack, where to go (each fixed tile), the selection. Closes a menu first |
+| Backspace | cancel all of it at once: the unit loses its order and is let go |
 | Right click a unit | its menu: move, attack, hold, guard, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
 | Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
 | F | choose what to attack from where the unit is, without moving |

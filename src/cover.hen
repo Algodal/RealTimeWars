@@ -57,15 +57,19 @@ proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
     return found;
 }
 
-# -- those attacked or stopped by an enemy just now step to cover, if they are on Hold. True when one does
+# -- those attacked or stopped by an enemy just now step to cover, once the shot has
+# -- landed. Not one that was told what to attack, or that has attacked from where the
+# -- player sent it: it is there to fight. True when one does
 proc take as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
     bool any = false;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if not u^.attacked and not u^.stopped then continue;
-        if unit.ready(us, i) then continue;    # -- first the attack it was told to make
+        if u^.landing > 0.0 then continue;
+        if u^.stopped then u^.sent = false;
         u^.attacked = false;
         u^.stopped = false;
+        if u^.told or (u^.sent and u^.target != unit.NOBODY) then continue;
         if u^.health <= 0 or u^.broke or u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards then continue;    # -- it has an order
         map.Cell to = best(us, gs, m, i);
         if to.x == u^.x and to.y == u^.y then continue;

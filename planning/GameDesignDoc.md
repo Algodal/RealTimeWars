@@ -41,6 +41,7 @@ All **Decided**.
   attacks: an enemy, or the tile if there is none. A second click on that enemy takes its tile instead.
   **(Decided)**
 - The right button always opens the menu of what is under the cursor: a unit, or a tile. **(Decided)**
+- Backspace cancels all choices of the selected unit at once. **(Decided)**
 - Esc undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
   in the menu of any tile. **(Decided; quitting is To test)**
 - During play, events may stop a unit or divert its path.
@@ -70,7 +71,7 @@ no split into passive and active commands. **(Decided)**
 
 1. **Defend yourself:** a unit that is attacked shoots back if it can, whatever its commands.
 2. **Use cover:** a unit under fire steps to better cover, up to 1 tile. One following a drawn path
-   stays on it.
+   stays on it, and one sent to attack stays and attacks.
 3. **Self-preservation:** a unit that is losing breaks off and escapes. Only "fight to the end" turns
    this off.
 
@@ -241,8 +242,12 @@ First numbers, to tune by playing:
 - An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
   next to it. **(Decided)**
 - Your own hidden units are drawn faded.
-- To tweak later: a unit sent next to an enemy may step back to cover in the same round, as it has
-  arrived and is on Hold.
+- A unit told what to attack does not step to cover in that round, nor does one that has attacked from
+  where it was sent. One sent somewhere that is shot at without attacking may, with what it has left.
+  Falling back when losing still comes first. **(Decided; the last two To test)**
+- Every step, to cover and falling back too, is paid from the unit's movement for the round and goes at
+  its normal speed. Without enough movement left it does not happen. **(Decided)**
+- A unit reacts to a shot when it has landed, not while it flies. **(To test)**
 
 ### Testing without enemy AI
 
@@ -266,7 +271,7 @@ mode, not for the released game.
   leader. Members cut off leave when the round ends, with an alert for 3 seconds. The same happens at
   once when removing a member breaks the chain. **(Decided)**
 - A truck in a group with infantry keeps their pace: it goes no further in a round than they can, and
-  arrives with them. Alone, with other trucks, or falling back it goes at its own. **(Decided)**
+  arrives with them. Falling back too. Alone or with other trucks it goes at its own. **(Decided)**
 - When a leader falls back and gets cut off, the first member that stayed leads, and the old leader is
   the one that leaves. It joins again when it is near, as a member. **(Decided)**
 - While the target is being chosen, a red "!" marks every unit that would leave this way. **(Decided)**

@@ -92,10 +92,15 @@ proc give_way as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
     for 0..<us^.count -> sint i {
         if not short[i] and against[i] == unit.NOBODY then continue;
         ^unit.Unit u = ptrof(us^.all[i]);
+        path.Path on = u^.route;
         if short[i] { u^.route = path.start(u^.x, u^.y); } else { u^.route = detour(us, gs, m, i, against[i]); }
         if u^.route.count > 1 then continue;
+        if chase.used(us, u^.x, u^.y, i) {
+            u^.route = chase.aside(us, gs, m, i);
+            # -- it cannot stop here and has no movement to step aside: it walks on past
+            if u^.route.count < 2 and not short[i] { u^.route = on; continue; }
+        }
         u^.stopped = true;
-        if chase.used(us, u^.x, u^.y, i) then u^.route = chase.aside(us, m, i);
     }
 }
 

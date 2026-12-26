@@ -129,7 +129,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
         foes.count += 1;
     }
     path.Reach r;
-    path.explore_past(ptrof(r), m, me^.kind, me^.x, me^.y, me^.left, ptrof(foes));
+    path.explore_past(ptrof(r), m, group.travels(gs, us, u), me^.x, me^.y, me^.left, ptrof(foes));
 
     sint now = danger(us, m, u, me^.x, me^.y);
     map.Cell best = {me^.x, me^.y};

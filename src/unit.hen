@@ -50,6 +50,8 @@ type Unit as struct {
     sint loud;        # -- it has shot: for this many rounds it cannot hide
     # -- for the round being played
     sint left;        # -- the movement it has left
+    bool sent;        # -- the player sent it somewhere, and no enemy stopped it on the way
+    bool told;        # -- the player chose what it attacks
     bool slips;       # -- on its first step from where the round began: no shots at it or from it
     bool attacked;    # -- just now
     bool hit;         # -- just now, by an attack or a shot back
