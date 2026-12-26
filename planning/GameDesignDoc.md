@@ -165,8 +165,15 @@ First numbers, to tune by playing:
   breaks up its group. A unit on Move or Target keeps to its order. **(Decided)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
-- Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The
-  distance is to be chosen when hiding is built.
+- A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
+  away. What one unit sees, its whole side sees. **(Decided)**
+- What is not seen cannot be targeted or shot. **(Decided)**
+- Shooting, also shooting back, gives a unit away for that round and the next. **(To test)**
+- When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
+  ends with a message and the unit holds. **(To test)**
+- An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
+  next to it. The same when an enemy gets to a tile first. **(To test)**
+- Your own hidden units are drawn faded.
 
 ### Testing without enemy AI
 

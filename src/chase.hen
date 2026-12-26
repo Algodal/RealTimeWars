@@ -2,6 +2,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./sight" as sight;
 # import module "./fire" as fire;
 
 # -- another unit stands there or is going there
@@ -21,14 +22,18 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
     path.Path stay = path.start(me^.x, me^.y);
     if me^.chase == unit.NOBODY or me^.left <= 0 then return stay;
-    ^unit.Unit foe = ptrof(us^.all[me^.chase]);
-    sint range = fire.reach_of(us, u);
-    if fire.apart(us, u, me^.chase) <= range and not used(us, me^.x, me^.y, u) then return stay;
+    map.Cell foe = me^.seen;    # -- hidden: go to where it was seen last
+    sint range = 0;
+    if sight.sees(us, m, me^.side, me^.chase) {
+        foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
+        range = fire.reach_of(us, u);
+    }
+    if unit.steps(me^.x, me^.y, foe.x, foe.y) <= range and not used(us, me^.x, me^.y, u) then return stay;
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
     path.explore(ptrof(near), m, me^.kind, me^.x, me^.y, me^.left);
-    path.explore(ptrof(far), m, me^.kind, foe^.x, foe^.y, path.CANNOT - 1);
+    path.explore(ptrof(far), m, me^.kind, foe.x, foe.y, path.CANNOT - 1);
     map.Cell best = {me^.x, me^.y};
     sint best_far = path.CANNOT;
     for 0..<m^.rows -> sint y {
@@ -37,7 +42,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
             # -- from the target it was the cost of x, y too, but the unit is there already
             sint d = far.spent[y][x];
             if d != path.CANNOT then d -= path.cost(m, me^.kind, x, y);
-            if fire.steps(x, y, foe^.x, foe^.y) <= range then d = 0;    # -- near enough
+            if unit.steps(x, y, foe.x, foe.y) <= range then d = -1;    # -- near enough: better than the tile before it
             if d > best_far or (d == best_far and near.spent[y][x] >= near.spent[best.y][best.x]) then continue;
             best_far = d;
             best = {x, y};
@@ -46,7 +51,48 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     return path.shortest(ptrof(near), m, best.x, best.y);
 }
 
-# export { way; used; };
+# -- its target is hidden, and it is where it saw it last or can get no nearer. Only
+# -- asked when it stands still
+proc lost as (^unit.Units us, ^map.Map m, sint u) bool {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    if me^.chase == unit.NOBODY or sight.sees(us, m, me^.side, me^.chase) then return false;
+    return (me^.x == me^.seen.x and me^.y == me^.seen.y) or me^.left == me^.move;
+}
+
+# -- the way to the nearest tile no other unit stands on or is going to
+proc aside as (^unit.Units us, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Reach r;
+    path.explore(ptrof(r), m, me^.kind, me^.x, me^.y, path.MAX_STEPS);
+    map.Cell best = {me^.x, me^.y};
+    sint cost = path.CANNOT;
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.can_reach(ptrof(r), x, y) or used(us, x, y, u) or r.spent[y][x] >= cost then continue;
+            cost = r.spent[y][x];
+            best = {x, y};
+        }
+    }
+    return path.shortest(ptrof(r), m, best.x, best.y);
+}
+
+# -- an enemy it could not see is on the last tile of its route, or gets there first
+proc blocked as (^unit.Units us, sint u) bool {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    map.Cell end = path.last(ptrof(me^.route));
+    r032 mine = me^.route.count - me^.along;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.side == me^.side then continue;
+        map.Cell its = path.last(ptrof(it^.route));
+        if its.x != end.x or its.y != end.y then continue;
+        r032 theirs = it^.route.count - it^.along;
+        if theirs < mine or (theirs == mine and i < u) then return true;
+    }
+    return false;
+}
+
+# export { way; used; lost; aside; blocked; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;
@@ -58,7 +104,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     us.all[0].chase = 1;
     us.all[0].left = 5;
     path.Path p = way(ptrof(us), ptrof(m), 0);
-    assert(p.count == 3 and fire.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 2);
+    assert(p.count == 3 and unit.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 2);
 }
 
 # test "in range it stays where it is, but an ambush goes up close" in "way" {
@@ -74,7 +120,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     assert(p.count == 1);
     us.all[0].fire = unit.Fire.AMBUSH;
     p = way(ptrof(us), ptrof(m), 0);
-    assert(p.count == 2 and fire.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 1);
+    assert(p.count == 2 and unit.steps(path.last(ptrof(p)).x, path.last(ptrof(p)).y, 7, 5) == 1);
 }
 
 # test "it does not stop on a tile that another unit is on or going to" in "way" {
@@ -131,5 +177,5 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
         us.all[0].route = path.start(end.x, end.y);
         assert(map.tile_at(ptrof(m), end.x, end.y) != map.Tile.MOUNTAIN);
     }
-    assert(fire.apart(ptrof(us), 0, 1) <= 2);
+    assert(unit.apart(ptrof(us), 0, 1) <= 2);
 }

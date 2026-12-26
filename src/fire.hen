@@ -2,6 +2,7 @@
 # import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./unit" as unit;
+# import module "./sight" as sight;
 # import module "./group" as group;
 
 # -- a group is one unit: all its members shoot by the same command
@@ -16,17 +17,8 @@ proc begin as (^unit.Units us) {
     for 0..<us^.count -> sint i {
         us^.all[i].target = unit.NOBODY;
         us^.all[i].answer = unit.NOBODY;
+        if us^.all[i].loud > 0 then us^.all[i].loud -= 1;
     }
-}
-
-proc apart as (^unit.Units us, sint a, sint b) sint {
-    return steps(us^.all[a].x, us^.all[a].y, us^.all[b].x, us^.all[b].y);
-}
-
-proc steps as (sint ax, sint ay, sint bx, sint by) sint {
-    sint dx = ax - bx;
-    sint dy = ay - by;
-    return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
 }
 
 # -- from how far a unit attacks
@@ -37,19 +29,20 @@ proc reach_of as (^unit.Units us, sint u) sint {
 
 # -- the enemy a unit attacks now, or NOBODY: the one it was told to target when that
 # -- one is in reach, else the closest, but under return fire none
-proc choice as (^unit.Units us, sint u) sint {
+proc choice as (^unit.Units us, ^map.Map m, sint u) sint {
     sint chase = us^.all[u].chase;
-    if chase != unit.NOBODY and apart(us, u, chase) <= reach_of(us, u) then return chase;
+    if chase != unit.NOBODY and unit.apart(us, u, chase) <= reach_of(us, u) and sight.sees(us, m, us^.all[u].side, chase) then return chase;
     if us^.all[u].fire == unit.Fire.RETURN then return unit.NOBODY;
-    return closest(us, u, reach_of(us, u));
+    return closest(us, m, u, reach_of(us, u));
 }
 
-# -- the closest enemy at most this far away, or NOBODY
-proc closest as (^unit.Units us, sint u, sint far) sint {
+# -- the closest enemy it can see at most this far away, or NOBODY
+proc closest as (^unit.Units us, ^map.Map m, sint u, sint far) sint {
     sint best = unit.NOBODY;
     for 0..<us^.count -> sint i {
-        if us^.all[i].side == us^.all[u].side or apart(us, i, u) > far then continue;
-        if best == unit.NOBODY or apart(us, i, u) < apart(us, best, u) then best = i;
+        if us^.all[i].side == us^.all[u].side or unit.apart(us, i, u) > far then continue;
+        if not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if best == unit.NOBODY or unit.apart(us, i, u) < unit.apart(us, best, u) then best = i;
     }
     return best;
 }
@@ -62,13 +55,13 @@ proc say as (^unit.Unit u, unit.Says what) {
 # -- everybody who wants to attack does, moving or not; then those attacked shoot
 # -- back, whatever their command. All at the same moment: who comes first in the
 # -- list makes no difference. True when there was a shot
-proc shoot as (^unit.Units us) bool {
+proc shoot as (^unit.Units us, ^map.Map m) bool {
     bool any = false;
     [unit.MAX_UNITS bool] now;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if u^.target != unit.NOBODY then continue;
-        u^.target = choice(us, i);
+        u^.target = choice(us, m, i);
         if u^.target == unit.NOBODY then continue;
         now[i] = true;
         any = true;
@@ -76,16 +69,18 @@ proc shoot as (^unit.Units us) bool {
     }
     for 0..<us^.count -> sint i {
         if not now[i] then continue;
+        us^.all[i].loud = rules.GIVEN_AWAY + 1;    # -- only now, or it would matter who comes first
         ^unit.Unit t = ptrof(us^.all[us^.all[i].target]);
         t^.attacked = true;
         if t^.answer != unit.NOBODY then continue;
         t^.answer = i;
+        t^.loud = rules.GIVEN_AWAY + 1;
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
     return any;
 }
 
-# export { apart; steps; reach_of; choose; begin; shoot; };
+# export { reach_of; choose; begin; shoot; };
 
 # test "return fire: nobody starts a fight" in "fire" {
     map.Map m;
@@ -95,7 +90,7 @@ proc shoot as (^unit.Units us) bool {
     unit.add(ptrof(us), ptrof(m), 5, 5);
     us.all[1].side = unit.Side.RED;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
     assert(us.all[0].alert == 0.0);
@@ -110,7 +105,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[1].side = unit.Side.RED;
     us.all[0].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
     assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
@@ -127,7 +122,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
 }
@@ -141,10 +136,10 @@ proc shoot as (^unit.Units us) bool {
     us.all[1].side = unit.Side.RED;
     us.all[1].fire = unit.Fire.AMBUSH;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
     us.all[0].x = 5;
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[1].target == 0 and us.all[1].answer == unit.NOBODY);
     assert(us.all[0].target == unit.NOBODY and us.all[0].answer == 1);
     assert(us.all[1].says == unit.Says.STRIKES and us.all[1].alert > 0.0);
@@ -160,7 +155,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].fire = unit.Fire.AMBUSH;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
     assert(us.all[1].says == unit.Says.ANSWERS and us.all[1].alert > 0.0);
@@ -176,7 +171,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1 and us.all[0].answer == 1);
     assert(us.all[1].target == 0 and us.all[1].answer == 0);
     assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
@@ -192,12 +187,12 @@ proc shoot as (^unit.Units us) bool {
     us.all[1].side = unit.Side.RED;
     us.all[0].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     us.all[0].alert = 0.0; us.all[1].alert = 0.0;
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].alert == 0.0 and us.all[1].alert == 0.0);
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].says == unit.Says.FIRES and us.all[0].alert > 0.0);
     assert(us.all[1].says == unit.Says.ANSWERS and us.all[1].alert > 0.0);
 }
@@ -213,7 +208,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[2].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1 and us.all[0].answer == unit.NOBODY);
     assert(us.all[2].target == 1 and us.all[2].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == 0);
@@ -231,7 +226,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[2].side = unit.Side.RED;
     us.all[0].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 2 and us.all[0].answer == unit.NOBODY);
 }
 
@@ -246,7 +241,7 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].fire = unit.Fire.ON_SIGHT;
     us.all[1].fire = unit.Fire.AMBUSH;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == unit.NOBODY and us.all[0].answer == unit.NOBODY);
     assert(us.all[1].target == unit.NOBODY and us.all[1].answer == unit.NOBODY);
 }
@@ -279,11 +274,11 @@ proc shoot as (^unit.Units us) bool {
     us.all[2].side = unit.Side.RED;
     us.all[0].chase = 1;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1 and us.all[1].answer == 0 and us.all[2].answer == unit.NOBODY);
     us.all[1].x = 9;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == unit.NOBODY);
 }
 
@@ -299,10 +294,10 @@ proc shoot as (^unit.Units us) bool {
     us.all[0].chase = 1;
     us.all[0].fire = unit.Fire.ON_SIGHT;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 1);
     us.all[1].x = 9;
     begin(ptrof(us));
-    shoot(ptrof(us));
+    shoot(ptrof(us), ptrof(m));
     assert(us.all[0].target == 2);
 }

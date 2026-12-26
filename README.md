@@ -64,6 +64,7 @@ to the test list in `CMakeLists.txt`.
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
+| `src/sight.hen` | hiding, and who sees whom (rules, no SDL) |
 | `src/fire.hen` | shooting: when a unit shoots, and at whom (rules, no SDL) |
 | `src/chase.hen` | chasing a target (rules, no SDL) |
 | `src/cover.hen` | stepping to cover under fire (rules, no SDL) |

@@ -4,6 +4,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./sight" as sight;
 # import module "./fire" as fire;
 # import module "./chase" as chase;
 # import module "./group" as group;
@@ -43,11 +44,10 @@ proc spot as (^unit.Units us, sint i) Spot {
 # -- finds its way again on every tile
 proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
     ^unit.Unit u = ptrof(us^.all[i]);
-    bool chases = u^.chase != unit.NOBODY;
-    if chases and u^.route.count < 2 then u^.route = chase.way(us, m, i);
-    if u^.route.count < 2 then return true;
     r032 time = dt;
-    loop u^.route.count > 1 {
+    loop {
+        if u^.along == 0.0 then choose_way(us, m, i);
+        if u^.route.count < 2 then return true;
         # -- slow ground takes longer: a whole move takes rules.PACE seconds for everybody
         r032 cost = path.cost(m, u^.kind, u^.route.cells[1].x, u^.route.cells[1].y);
         r032 speed = u^.move / (cost * rules.PACE);    # -- tiles a second
@@ -60,9 +60,27 @@ proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
         u^.left -= path.cost(m, u^.kind, u^.x, u^.y);
         if not u^.covering then u^.post = {u^.x, u^.y};
         path.drop_first(ptrof(u^.route));
-        if chases then u^.route = chase.way(us, m, i);
     }
     return true;
+}
+
+# -- on a tile, before the next step: a chase looks again, and gives up a target that
+# -- has hidden. A step onto the last tile is not taken when an enemy turns out to be
+# -- there; the unit stops short of it
+proc choose_way as (^unit.Units us, ^map.Map m, sint i) {
+    ^unit.Unit u = ptrof(us^.all[i]);
+    if u^.chase != unit.NOBODY {
+        sight.remember(us, m);
+        u^.route = chase.way(us, m, i);
+        if u^.route.count > 1 or not chase.lost(us, m, i) then return;
+        u^.chase = unit.NOBODY;
+        u^.says = unit.Says.LOST;
+        u^.alert = rules.ALERT;
+        return;
+    }
+    if u^.route.count != 2 or not chase.blocked(us, i) then return;
+    u^.route = path.start(u^.x, u^.y);
+    if chase.used(us, u^.x, u^.y, i) then u^.route = chase.aside(us, m, i);
 }
 
 # -- play dt seconds
@@ -72,8 +90,9 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<us^.count -> sint i {
         if not act(us, m, i, dt) then done = false;
     }
+    sight.remember(us, m);
     if r^.shots > 0.0 then r^.shots -= dt;
-    if fire.shoot(us) then r^.shots = rules.SHOT_TIME;
+    if fire.shoot(us, m) then r^.shots = rules.SHOT_TIME;
     if r^.shots > 0.0 then done = false;
     if cover.take(us, gs, m) then done = false;
     if done { r^.running = false; r^.played += 1; }
@@ -421,4 +440,166 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
         assert(not r.running and us.all[1].y == 4);
     }
     assert(r.played == 3);
+}
+
+# test "a hidden enemy is attacked only from next to it" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].target == unit.NOBODY);
+    us.all[0].route.count = 2;
+    us.all[0].route.cells[0] = {4, 5};
+    us.all[0].route.cells[1] = {5, 5};
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].target == 1);
+}
+
+# test "shooting gives a hidden unit away for that round and the next" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[1].target == 0 and us.all[0].target == 1);
+    us.all[1].fire = unit.Fire.AMBUSH;
+    us.all[0].fire = unit.Fire.RETURN;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(sight.sees(ptrof(us), ptrof(m), BLUE, 1));
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(not sight.sees(ptrof(us), ptrof(m), BLUE, 1));
+}
+
+# test "a chase goes to where a target that hid was last seen, then ends" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 8, 3, 1, 2, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 1, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].chase = 1;
+    us.all[1].route.count = 4;
+    us.all[1].route.cells[0] = {6, 5};
+    us.all[1].route.cells[1] = {7, 5};
+    us.all[1].route.cells[2] = {8, 5};
+    us.all[1].route.cells[3] = {8, 4};
+    us.all[1].route.count = 5;
+    us.all[1].route.cells[4] = {8, 3};
+    us.all[1].move = 4;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].chase == unit.NOBODY and us.all[0].says == unit.Says.LOST);
+    assert(us.all[0].x == 8 and us.all[0].y == 5 and us.all[0].target == unit.NOBODY);
+}
+
+# test "a chase that finds its target again goes on" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 7, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 1, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].chase = 1;
+    us.all[1].route.count = 2;
+    us.all[1].route.cells[0] = {6, 5};
+    us.all[1].route.cells[1] = {7, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].chase == 1 and us.all[0].target == 1);
+}
+
+# test "one sent onto a hidden enemy stops next to it" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].route.count = 4;
+    us.all[0].route.cells[0] = {3, 5};
+    us.all[0].route.cells[1] = {4, 5};
+    us.all[0].route.cells[2] = {5, 5};
+    us.all[0].route.cells[3] = {6, 5};
+    us.all[1].fire = unit.Fire.AMBUSH;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].x == 5 and us.all[0].y == 5);
+    assert(us.all[1].target == 0 and us.all[0].answer == 1);    # -- and walks into an ambush
+}
+
+# test "two enemies sent to one tile never share it" in "hiding" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    us.all[1].side = unit.Side.RED;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    us.all[0].route.count = 3;
+    us.all[0].route.cells[0] = {3, 5};
+    us.all[0].route.cells[1] = {4, 5};
+    us.all[0].route.cells[2] = {5, 5};
+    us.all[1].route.count = 3;
+    us.all[1].route.cells[0] = {7, 5};
+    us.all[1].route.cells[1] = {6, 5};
+    us.all[1].route.cells[2] = {5, 5};
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    for 0..<3 -> sint i {
+        for 0..<i -> sint k { assert(unit.apart(ptrof(us), i, k) > 0); }
+    }
 }
