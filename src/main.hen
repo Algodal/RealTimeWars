@@ -65,7 +65,7 @@ proc start as () {
     map.fill(ptrof(field), 14, 13, 4, 2, MARSH);
     place(12, 10, BLUE, INFANTRY);
     place(12, 11, BLUE, TRUCK);
-    place(17, 10, RED, INFANTRY);
+    place(16, 9, RED, INFANTRY);    # -- with a forest next to it
     camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
 }
 
@@ -297,7 +297,7 @@ proc main as () s032 {
         last = now;
         if dt > 0.05 then dt = 0.05;
         bool playing = game.running;
-        round.advance(ptrof(game), ptrof(units), ptrof(field), dt);
+        round.advance(ptrof(game), ptrof(units), ptrof(groups), ptrof(field), dt);
         if playing and not game.running then group.settle(ptrof(groups), ptrof(units));
         unit.calm(ptrof(units), dt);
         move_camera(dt);

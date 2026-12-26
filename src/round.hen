@@ -1,12 +1,13 @@
 # -- Playing a round: every unit carries out its order at the same time, and the
 # -- round is over when all of them are done. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
 # import module "./fire" as fire;
 # import module "./chase" as chase;
-
-r032 PACE as 1.0;    # -- seconds a unit takes to use up its movement
+# import module "./group" as group;
+# import module "./cover" as cover;
 
 type Round as struct {
     sint played;      # -- how many rounds are over
@@ -18,7 +19,11 @@ type Spot as struct { r032 x, y; };    # -- a place in tiles, between two of the
 proc begin as (^Round r, ^unit.Units us) {
     r^.running = true;
     fire.begin(us);
-    for 0..<us^.count -> sint i { us^.all[i].left = us^.all[i].move; }
+    for 0..<us^.count -> sint i {
+        us^.all[i].left = us^.all[i].move;
+        us^.all[i].attacked = false;
+        us^.all[i].covering = false;
+    }
 }
 
 # -- where a unit is right now
@@ -41,9 +46,9 @@ proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
     if u^.route.count < 2 then return true;
     r032 time = dt;
     loop u^.route.count > 1 {
-        # -- slow ground takes longer: a whole move takes PACE seconds for everybody
+        # -- slow ground takes longer: a whole move takes rules.PACE seconds for everybody
         r032 cost = path.cost(m, u^.kind, u^.route.cells[1].x, u^.route.cells[1].y);
-        r032 speed = u^.move / (cost * PACE);    # -- tiles a second
+        r032 speed = u^.move / (cost * rules.PACE);    # -- tiles a second
         r032 need = (1.0 - u^.along) / speed;
         if time < need { u^.along += speed * time; return false; }
         time -= need;
@@ -51,6 +56,7 @@ proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
         u^.x = u^.route.cells[1].x;
         u^.y = u^.route.cells[1].y;
         u^.left -= path.cost(m, u^.kind, u^.x, u^.y);
+        if not u^.covering then u^.post = {u^.x, u^.y};
         path.drop_first(ptrof(u^.route));
         if chases then u^.route = chase.way(us, m, i);
     }
@@ -58,13 +64,14 @@ proc act as (^unit.Units us, ^map.Map m, sint i, r032 dt) bool {
 }
 
 # -- play dt seconds
-proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
+proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) {
     if not r^.running then return;
     bool done = true;
     for 0..<us^.count -> sint i {
         if not act(us, m, i, dt) then done = false;
     }
     fire.shoot(us);
+    if cover.take(us, gs, m) then done = false;
     if done { r^.running = false; r^.played += 1; }
 }
 
@@ -74,12 +81,13 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     us.all[0].route.count = 2;
     us.all[0].route.cells[0] = {7, 5};
     us.all[0].route.cells[1] = {8, 5};
-    advance(ptrof(r), ptrof(us), ptrof(m), 5.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 5.0);
     assert(us.all[0].x == 7);
     assert(r.played == 0);
 }
@@ -88,11 +96,12 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     begin(ptrof(r), ptrof(us));
     assert(r.running);
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.01);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
     assert(not r.running and r.played == 1);
 }
 
@@ -100,6 +109,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     us.all[0].route.count = 3;
@@ -107,11 +117,11 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[0].route.cells[1] = {8, 5};
     us.all[0].route.cells[2] = {8, 6};
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.5 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.5 / 3.0);
     Spot s = spot(ptrof(us), 0);
     assert(s.x > 7.49 and s.x < 7.51 and s.y == 5.0);
     assert(us.all[0].x == 7);
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     s = spot(ptrof(us), 0);
     assert(us.all[0].x == 8 and us.all[0].y == 5);
     assert(s.x == 8.0 and s.y > 5.49 and s.y < 5.51);
@@ -122,6 +132,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     us.all[0].route.count = 4;
@@ -130,7 +141,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[0].route.cells[2] = {8, 6};
     us.all[0].route.cells[3] = {8, 5};
     begin(ptrof(r), ptrof(us));
-    for 0..<200 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+    for 0..<200 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running and r.played == 1);
     assert(us.all[0].x == 8 and us.all[0].y == 5);
     assert(us.all[0].route.count == 1);
@@ -142,6 +153,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     us.all[0].route.count = 3;
@@ -149,7 +161,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[0].route.cells[1] = {8, 5};
     us.all[0].route.cells[2] = {9, 5};
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 60.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 60.0);
     assert(us.all[0].x == 9 and us.all[0].y == 5);
     assert(not r.running);
 }
@@ -158,6 +170,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     unit.add(ptrof(us), ptrof(m), 1, 1);
@@ -169,11 +182,11 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[1].route.cells[1] = {1, 2};
     us.all[1].route.cells[2] = {1, 3};
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.5 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.5 / 3.0);
     assert(spot(ptrof(us), 0).x > 7.4 and spot(ptrof(us), 1).y > 1.4);
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     assert(us.all[0].x == 8 and r.running);
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     assert(us.all[1].y == 3 and not r.running);
 }
 
@@ -181,18 +194,19 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 7, 5);
     Round r;
     us.all[0].route.count = 2;
     us.all[0].route.cells[0] = {7, 5};
     us.all[0].route.cells[1] = {8, 5};
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 5.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 5.0);
     us.all[0].route.count = 2;
     us.all[0].route.cells[0] = {8, 5};
     us.all[0].route.cells[1] = {8, 4};
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 5.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 5.0);
     assert(us.all[0].x == 8 and us.all[0].y == 4);
     assert(r.played == 2);
 }
@@ -201,6 +215,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 3, 5);
     unit.add(ptrof(us), ptrof(m), 6, 5);
     us.all[1].side = unit.Side.RED;
@@ -210,11 +225,11 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[0].route.cells[2] = {4, 4};
     Round r;
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.5 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.5 / 3.0);
     assert(us.all[0].target == unit.NOBODY);
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     assert(us.all[0].target == 1 and us.all[1].answer == 0 and r.running);
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     assert(us.all[0].y == 4 and not r.running);
 }
 
@@ -222,6 +237,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 15, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 3, 5);
     unit.add(ptrof(us), ptrof(m), 6, 5);
     us.all[1].side = unit.Side.RED;
@@ -230,7 +246,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[0].route.cells[1] = {4, 5};
     Round r;
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 1.1 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.1 / 3.0);
     assert(not r.running and us.all[1].target == 0 and us.all[0].answer == 1);
 }
 
@@ -238,21 +254,22 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 1, 5);
     unit.add(ptrof(us), ptrof(m), 9, 5);
     us.all[1].side = unit.Side.RED;
     Round r;
     us.all[0].chase = 1;
     begin(ptrof(r), ptrof(us));
-    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[0].x == 4 and us.all[0].target == unit.NOBODY);
     begin(ptrof(r), ptrof(us));
-    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[0].x == 7 and us.all[0].target == 1 and us.all[1].answer == 0);
     begin(ptrof(r), ptrof(us));
-    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[0].x == 7 and us.all[0].target == 1);    # -- it stays and attacks again
     assert(r.played == 3);
@@ -262,6 +279,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 4, 5);
     unit.add(ptrof(us), ptrof(m), 6, 5);
     us.all[1].side = unit.Side.RED;
@@ -271,7 +289,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     us.all[1].route.count = 6;
     for 0..<6 -> sint i { us.all[1].route.cells[i] = {6 + i, 5}; }
     begin(ptrof(r), ptrof(us));
-    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[1].x == 11 and us.all[0].x == 7 and us.all[0].left == 0);
 }
@@ -280,6 +298,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.Map m;
     map.clear(ptrof(m), 20, 10);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 1, 4);
     unit.add(ptrof(us), ptrof(m), 1, 5);
     unit.add(ptrof(us), ptrof(m), 1, 6);
@@ -290,7 +309,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     for 0..<4 -> sint i { us.all[i].chase = 4; }
     for 0..<4 {
         begin(ptrof(r), ptrof(us));
-        for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(m), 0.01); }
+        for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
         assert(not r.running);
         for 0..<5 -> sint i {
             for 0..<i -> sint k { assert(us.all[i].x != us.all[k].x or us.all[i].y != us.all[k].y); }
@@ -305,6 +324,7 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     map.fill(ptrof(m), 0, 1, 20, 1, map.Tile.ROAD);
     map.fill(ptrof(m), 2, 4, 4, 1, map.Tile.FOREST);
     unit.Units us;
+    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 1, 1);
     unit.become(ptrof(us.all[0]), TRUCK);
     unit.add(ptrof(us), ptrof(m), 1, 4);
@@ -318,10 +338,56 @@ proc advance as (^Round r, ^unit.Units us, ^map.Map m, r032 dt) {
     for 0..<4 -> sint i { us.all[2].route.cells[i] = {1 + i, 7}; }
     Round r;
     begin(ptrof(r), ptrof(us));
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.55);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.55);
     assert(us.all[0].x == 4 and us.all[1].x == 2 and us.all[2].x == 2);
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.4);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.4);
     assert(r.running and us.all[0].x == 6 and us.all[1].x == 2);
-    advance(ptrof(r), ptrof(us), ptrof(m), 0.1);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.1);
     assert(not r.running and us.all[0].x == 7 and us.all[1].x == 3 and us.all[2].x == 4);
+}
+
+# test "attacked on Hold, a unit shoots back and steps to cover, but never wanders off" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 7, 5, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].left = us.all[1].move;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].answer == 1 and us.all[0].x == 6 and us.all[0].y == 5);
+    us.all[1].x = 4;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[0].answer == 1 and us.all[0].x == 6);    # -- the mountain is 2 from its post
+}
+
+# test "attacked on its way, it follows its order to the end" in "cover" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 5, 6, 4, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    us.all[0].left = us.all[0].move;
+    unit.add(ptrof(us), ptrof(m), 5, 3);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].left = us.all[1].move;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    us.all[0].route.count = 4;
+    for 0..<4 -> sint i { us.all[0].route.cells[i] = {5 + i, 5}; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running);
+    assert(us.all[1].target == 0 and us.all[0].x == 8 and us.all[0].y == 5 and us.all[0].post.x == 8);
 }

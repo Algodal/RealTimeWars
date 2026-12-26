@@ -1,8 +1,9 @@
 # -- Where a unit can go, and the route the player draws. Rules only, no SDL.
+# import module "./rules" as rules;
 # import module "./map" as map;
 
 sint MAX_STEPS  as 32;
-sint CANNOT     as 9999;    # -- the cost of a tile that cannot be entered
+sint CANNOT     as rules.NO;     # -- the cost of a tile that cannot be entered
 
 # -- how it travels decides what every tile costs
 type Kind as enum { INFANTRY, TRUCK };
@@ -29,16 +30,9 @@ proc last as (^Path p) map.Cell then return p^.cells[p^.count - 1];
 
 # -- what it costs to step onto a tile
 proc cost as (^map.Map m, Kind k, sint x, sint y) sint {
-    map.Tile t = map.tile_at(m, x, y);
-    if t == map.Tile.NONE then return CANNOT;
-    if k == Kind.TRUCK {
-        if t == map.Tile.ROAD then return 1;
-        if t == map.Tile.PLAIN then return 2;
-        if t == map.Tile.FOREST or t == map.Tile.MARSH then return 3;
-        return CANNOT;
-    }
-    if t == map.Tile.MOUNTAIN or t == map.Tile.MARSH then return 2;
-    return 1;
+    rules.Ground g = rules.ground[sint(map.tile_at(m, x, y))];
+    if k == Kind.TRUCK then return g.truck;
+    return g.infantry;
 }
 
 # -- the cost of the whole route

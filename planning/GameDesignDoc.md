@@ -73,7 +73,7 @@ no split into passive and active commands. **(Decided)**
 
 | Command | What it does | Ends | Status |
 |---|---|---|---|
-| Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built, without cover |
+| Hold (default) | stays at its position, at most 1 tile away for cover | when told otherwise | built |
 | Move | follows the drawn path | on arrival, then Hold | built |
 | Target | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost | planned |
@@ -158,6 +158,10 @@ First numbers, to tune by playing:
   | Truck | 1 | 2 | 3 | 3 | cannot enter |
 
 - Slow ground looks slow: a whole move takes 1 second for every unit. **(Decided)**
+- Every number of the game is in one file, `src/rules.hen`, to be easy to change. **(Decided)**
+- A unit on Hold that is attacked shoots back and steps to a tile next to it with more cover, if it has
+  the movement. It never goes more than 1 tile from the position its last order took it to, and never
+  breaks up its group. A unit on Move or Target keeps to its order. **(To test)**
 - Forest and mountain give cover. Marsh gives very little, for trucks too, but they can hide in it.
 - No fog of war for now: the whole map is seen. **(Decided)**
 - Units can still hide in terrain such as forest and marsh: the enemy sees them only from close by. The

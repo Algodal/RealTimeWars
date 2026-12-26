@@ -46,7 +46,7 @@ proc way as (^unit.Units us, ^map.Map m, sint u) path.Path {
     return path.shortest(ptrof(near), m, best.x, best.y);
 }
 
-# export { way; };
+# export { way; used; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;

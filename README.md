@@ -59,12 +59,14 @@ to the test list in `CMakeLists.txt`.
 
 | File | What it does |
 |---|---|
+| `src/rules.hen` | **the numbers of the game, all in one place:** movement, terrain, range, cover, groups. Change them here |
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
 | `src/fire.hen` | shooting: when a unit shoots, and at whom (rules, no SDL) |
 | `src/chase.hen` | chasing a target (rules, no SDL) |
+| `src/cover.hen` | stepping to cover under fire (rules, no SDL) |
 | `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |

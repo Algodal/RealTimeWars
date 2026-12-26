@@ -3,6 +3,7 @@
 # -- A route is drawn in parts. Pinning a tile fixes the route up to it, and the
 # -- next part starts there. Giving the order pins the last part. Undo takes back
 # -- one pin at a time, then deselects.
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
@@ -11,9 +12,9 @@
 # -- what every unit of the selected group will do. The first is the leader
 type Plan as struct {
     sint count;
-    [group.MAX_MEMBERS sint] who;
-    [group.MAX_MEMBERS path.Path] routes;
-    [group.MAX_MEMBERS bool] out;    # -- it will end too far away, and leave the group
+    [rules.GROUP_MOST sint] who;
+    [rules.GROUP_MOST path.Path] routes;
+    [rules.GROUP_MOST bool] out;    # -- it will end too far away, and leave the group
 };
 
 type Orders as struct {
@@ -60,7 +61,7 @@ proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
             }
         }
     }
-    [group.MAX_MEMBERS map.Cell] ends;
+    [rules.GROUP_MOST map.Cell] ends;
     for 0..<p^.count -> sint i { ends[i] = path.last(ptrof(p^.routes[i])); }
     group.cut_off(ptrof(ends), p^.count, ptrof(p^.out));
 }

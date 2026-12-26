@@ -8,6 +8,7 @@
 # import module "./round" as round;
 # import module "./group" as group;
 # import module "./menu" as menu;
+# import module "./cover" as cover;
 
 sint SIDES as 24;    # -- a circle is this many triangles around its middle
 r032 GAP as 2.0;    # -- the grid line between two tiles
@@ -192,7 +193,7 @@ proc draw_ground as (^sdl.Renderer ren, ^map.Map m, map.Cell c) {
     map.Tile t = map.tile_at(m, c.x, c.y);
     if t == map.Tile.NONE then return;
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
-    sdl.FRect back = {24.0, 972.0, 470.0, 84.0};
+    sdl.FRect back = {24.0, 972.0, 530.0, 84.0};
     sdl.RenderFillRect(ren, ptrof(back));
     sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
     if t == map.Tile.PLAIN    then text(ren, 40.0, 984.0, 3.0, @(.direct) ptrof("Plains" 0));
@@ -203,8 +204,8 @@ proc draw_ground as (^sdl.Renderer ren, ^map.Map m, map.Cell c) {
     sint foot = path.cost(m, INFANTRY, c.x, c.y);
     sint wheels = path.cost(m, TRUCK, c.x, c.y);
     sdl.SetRenderScale(ren, 2.0, 2.0);
-    if wheels == path.CANNOT { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck no" 0), foot); }
-    else { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Infantry %d   Truck %d" 0), foot, wheels); }
+    if wheels == path.CANNOT { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Cover %d   Infantry %d   Truck no" 0), cover.points(m, c.x, c.y), foot); }
+    else { sdl.RenderDebugTextFormat(ren, 20.0, 513.0, @(.direct) ptrof("Cover %d   Infantry %d   Truck %d" 0), cover.points(m, c.x, c.y), foot, wheels); }
     sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
