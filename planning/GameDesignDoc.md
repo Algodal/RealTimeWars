@@ -220,6 +220,10 @@ mode, not for the released game.
 - A group holds together while every member is within 2 tiles of another, in a chain that reaches the
   leader. Members cut off leave when the round ends, with an alert for 3 seconds. The same happens at
   once when removing a member breaks the chain. **(Decided)**
+- A truck in a group with infantry keeps their pace: it goes no further in a round than they can, and
+  arrives with them. Alone, with other trucks, or falling back it goes at its own. **(To test)**
+- When a leader falls back and gets cut off, the first member that stayed leads, and the old leader is
+  the one that leaves. It joins again when it is near, as a member. **(To test)**
 - While the target is being chosen, a red "!" marks every unit that would leave this way. **(Decided)**
 - A unit that left this way is lost: when a round ends and it is near its old group again, it joins by
   itself, if there is room. "Remove joining" in its menu stops that. One removed by hand is not

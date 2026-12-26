@@ -43,7 +43,7 @@ proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     for 0..<p^.count -> sint i {
         sint u = g == group.NONE ? o^.selected : gs^.all[g].members[i];
         p^.who[i] = u;
-        p^.routes[i] = shifted(o, us, m, u);
+        p^.routes[i] = shifted(o, us, gs, m, u);
         if u == o^.selected then continue;
         loop p^.routes[i].count > 1 and group.taken(gs, us, m, path.last(ptrof(p^.routes[i])).x, path.last(ptrof(p^.routes[i])).y, u) { p^.routes[i].count -= 1; }
     }
@@ -69,13 +69,13 @@ proc make_plan as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
 
 # -- the arrow as another unit would walk it from its own place: up to the first
 # -- tile it cannot enter or has no movement for
-proc shifted as (^Orders o, ^unit.Units us, ^map.Map m, sint u) path.Path {
+proc shifted as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     path.Path r = path.start(us^.all[u].x, us^.all[u].y);
     if u == o^.selected then return o^.arrow;
     for 1..<o^.arrow.count -> sint c {
         r.cells[c] = {o^.arrow.cells[c].x + us^.all[u].x - us^.all[o^.selected].x, o^.arrow.cells[c].y + us^.all[u].y - us^.all[o^.selected].y};
         r.count = c + 1;
-        if path.length(ptrof(r), m, us^.all[u].kind) > us^.all[u].move { r.count = c; return r; }
+        if path.length(ptrof(r), m, group.travels(gs, us, u)) > us^.all[u].move { r.count = c; return r; }
     }
     return r;
 }
@@ -110,10 +110,10 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
 # -- start a loose part where the pinned one ends
 proc loosen as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     map.Cell end = path.last(ptrof(o^.pinned));
-    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m, us^.all[o^.selected].kind);
+    o^.left = us^.all[o^.selected].move - path.length(ptrof(o^.pinned), m, group.travels(gs, us, o^.selected));
     o^.loose = path.start(end.x, end.y);
     o^.arrow = o^.pinned;
-    path.explore_past(ptrof(o^.reach), m, us^.all[o^.selected].kind, end.x, end.y, o^.left, ptrof(o^.pinned));
+    path.explore_past(ptrof(o^.reach), m, group.travels(gs, us, o^.selected), end.x, end.y, o^.left, ptrof(o^.pinned));
     make_plan(o, us, gs, m);
 }
 
@@ -165,7 +165,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
 # -- the cursor is on x, y: draw the arrow to it
 proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     if not o^.active or o^.given then return;
-    path.follow(ptrof(o^.loose), ptrof(o^.reach), m, us^.all[o^.selected].kind, o^.left, x, y);
+    path.follow(ptrof(o^.loose), ptrof(o^.reach), m, group.travels(gs, us, o^.selected), o^.left, x, y);
     o^.arrow = o^.pinned;
     path.join(ptrof(o^.arrow), ptrof(o^.loose));
     make_plan(o, us, gs, m);
@@ -211,7 +211,7 @@ proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, si
     hover(o, us, gs, m, x, y);
     if o^.loose.count < 2 then return;    # -- pinned here already
     map.Cell end = path.last(ptrof(o^.arrow));
-    path.Kind kind = us^.all[o^.selected].kind;
+    path.Kind kind = group.travels(gs, us, o^.selected);
     path.Reach next;
     path.explore_past(ptrof(next), m, kind, end.x, end.y, us^.all[o^.selected].move - path.length(ptrof(o^.arrow), m, kind), ptrof(o^.arrow));
     if path.nowhere(ptrof(next)) {
@@ -1017,4 +1017,25 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
     assert(o.given and us.all[0].chase == unit.NOBODY and us.all[0].route.count == 3);
+}
+
+# test "in a group with infantry a truck goes no further than they can" in "convoy" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 0, 5, 20, 1, map.Tile.ROAD);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 2, 6);
+    Orders o;
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.can_reach(ptrof(o.reach), 8, 5));
+    let_go(ptrof(o));
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.can_reach(ptrof(o.reach), 5, 5) and not path.can_reach(ptrof(o.reach), 6, 5));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 5);
+    assert(o.given and us.all[0].route.count == 4 and us.all[1].route.count == 4 and not o.plan.out[1]);
 }

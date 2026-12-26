@@ -54,7 +54,7 @@ proc act as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i, r032 dt) bool
         if u^.along == 0.0 then choose_way(us, gs, m, i);
         if u^.route.count < 2 then return true;
         # -- slow ground takes longer: a whole move takes rules.PACE seconds for everybody
-        r032 cost = path.cost(m, u^.kind, u^.route.cells[1].x, u^.route.cells[1].y);
+        r032 cost = path.cost(m, group.travels(gs, us, i), u^.route.cells[1].x, u^.route.cells[1].y);
         r032 speed = u^.move / (cost * rules.PACE);    # -- tiles a second
         r032 need = (1.0 - u^.along) / speed;
         if time < need { u^.along += speed * time; return false; }
@@ -62,7 +62,7 @@ proc act as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i, r032 dt) bool
         u^.along = 0.0;
         u^.x = u^.route.cells[1].x;
         u^.y = u^.route.cells[1].y;
-        u^.left -= path.cost(m, u^.kind, u^.x, u^.y);
+        u^.left -= path.cost(m, group.travels(gs, us, i), u^.x, u^.y);
         if not u^.covering then u^.post = {u^.x, u^.y};
         path.drop_first(ptrof(u^.route));
     }
@@ -85,7 +85,7 @@ proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     }
     if u^.chase != unit.NOBODY {
         sight.remember(us, m);
-        u^.route = chase.way(us, m, i);
+        u^.route = chase.way(us, gs, m, i);
         if u^.route.count > 1 or not chase.lost(us, m, i) then return;
         u^.chase = unit.NOBODY;
         u^.says = unit.Says.LOST;
@@ -1019,4 +1019,49 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     assert(not r.running);
     assert(us.all[3].gone and us.all[2].health == 80);
     assert(us.all[0].health + us.all[1].health == 160);    # -- one shot back
+}
+
+# test "truck and infantry of a group arrive together" in "convoy" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 0, 5, 20, 1, map.Tile.ROAD);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 2, 6);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    for 0..<2 -> sint k {
+        us.all[k].route.count = 4;
+        for 0..<4 -> sint i { us.all[k].route.cells[i] = {2 + i, 5 + k}; }
+    }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 {
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+        r032 ahead = spot(ptrof(us), 0).x - spot(ptrof(us), 1).x;
+        assert(ahead < 0.01 and ahead > -0.01);
+    }
+    assert(not r.running and us.all[0].x == 5 and us.all[1].x == 5);
+}
+
+# test "and chase together" in "convoy" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 0, 5, 20, 1, map.Tile.ROAD);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.become(ptrof(us.all[0]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 2, 6);
+    unit.add(ptrof(us), ptrof(m), 15, 5);
+    us.all[2].side = unit.Side.RED;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    for 0..<2 -> sint i { us.all[i].chase = 2; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].x == 5 and unit.apart(ptrof(us), 0, 1) <= 2);
 }
