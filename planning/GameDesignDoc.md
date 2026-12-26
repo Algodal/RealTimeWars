@@ -85,11 +85,11 @@ How moving works:
 - Enemies stop each other only when they run head-on into one another, or want to finish on one tile.
   **(Decided)**
 - Head-on, both go round, each on its right side, if they have the movement. If not, they get as close
-  to their goal as they can, or stop. **(To test)**
+  to their goal as they can, or stop. **(Decided)**
 - The tile both want goes to the first one there. If they would arrive together, neither gets it.
-  **(To test)**
+  **(Decided)**
 - One that was stopped may use the movement it has left to step to cover. The player cannot use what is
-  left once the round begins. **(To test)**
+  left once the round begins. **(Decided)**
 
 Planned next, in this order **(Decided)**:
 1. **Attack after moving.** An order is made of two choices: where to go (the same place is fine), then
