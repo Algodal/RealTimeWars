@@ -52,16 +52,6 @@ proc travels as (^Groups gs, ^unit.Units us, sint u) path.Kind {
     return own;
 }
 
-# -- the member after this one, going round; the unit itself when it is alone
-proc next_member as (^Groups gs, sint u) sint {
-    sint g = group_of(gs, u);
-    if g == NONE then return u;
-    for 0..<gs^.all[g].count - 1 -> sint i {
-        if gs^.all[g].members[i] == u then return gs^.all[g].members[i + 1];
-    }
-    return gs^.all[g].members[0];
-}
-
 # -- the group a unit was cut off from and will join again, or NONE
 proc lost_from as (^Groups gs, sint u) sint {
     if gs^.lost[u] then return gs^.from[u];
@@ -235,7 +225,7 @@ proc lead as (^Groups gs, sint u) bool {
     return true;
 }
 
-# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; NONE; Group; Groups; group_of; together; travels; is_leader; next_member; create; taken; can_join; join; leave; lead; };
+# export { lost_from; forget; cut_off; separate; settle; MAX_GROUPS; NONE; Group; Groups; group_of; together; travels; is_leader; create; taken; can_join; join; leave; lead; };
 
 # test "a unit starts in no group and can make one of its own" in "group" {
     map.Map m;
@@ -371,19 +361,6 @@ proc lead as (^Groups gs, sint u) bool {
     assert(gs.all[0].count == 4);
     assert(gs.all[0].members[1] == 0 and gs.all[0].members[2] == 1 and gs.all[0].members[3] == 3);
     assert(not lead(ptrof(gs), 2));    # -- it leads already
-}
-
-# test "going round the members" in "group" {
-    map.Map m;
-    map.clear(ptrof(m), 15, 10);
-    unit.Units us;
-    unit.add(ptrof(us), ptrof(m), 2, 5);
-    unit.add(ptrof(us), ptrof(m), 3, 5);
-    Groups gs;
-    assert(next_member(ptrof(gs), 0) == 0);
-    create(ptrof(gs), 0);
-    join(ptrof(gs), ptrof(us), 0, 1);
-    assert(next_member(ptrof(gs), 0) == 1 and next_member(ptrof(gs), 1) == 0);
 }
 
 # test "a tile is taken by a unit on it or going there, but not by the same group" in "group" {

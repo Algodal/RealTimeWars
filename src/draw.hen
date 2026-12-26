@@ -101,6 +101,23 @@ proc shade as (sint g) sdl.FColor {
 # -- placeholder: a unit is a plain shape. The active unit has a thick white ring, the
 # -- rest of its group a thin one. A leader has a gold dot, and a lost unit one in
 # -- the shade of the group it will join again. The number is its health
+# -- a white tick on green: this unit of ours has its order
+proc draw_ticks as (^sdl.Renderer ren, ^unit.Units us, unit.Side side, view.View v) {
+    for 0..<us^.count -> sint i {
+        if us^.all[i].gone or us^.all[i].side != side or not order.has_order(us, i) then continue;
+        r032 s = v.tile * 0.05;
+        r032 x = view.left_of(v, us^.all[i].x) + v.tile * 0.82;
+        r032 y = view.top_of(v, us^.all[i].y) + v.tile * 0.18;
+        circle(ren, x, y, s * 2.8, {0.10, 0.48, 0.20, 1.0});
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        for 0..<4 -> sint k {
+            r032 d = k - 1.5;
+            sdl.RenderLine(ren, x - s * 1.4, y + d, x - s * 0.4, y + s + d);
+            sdl.RenderLine(ren, x - s * 0.4, y + s + d, x + s * 1.5, y - s + d);
+        }
+    }
+}
+
 proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     for 0..<us^.count -> sint i {
         if us^.all[i].gone or not sight.sees(us, m, o^.side, i) then continue;
@@ -565,7 +582,7 @@ proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, ro
 }
 
 # -- the map and what is on it
-proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
+proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover, bool planning) {
     draw_map(ren, m, v, hover);
     if o^.active and not o^.given and not o^.choosing then draw_reach(ren, m, us, o, gs, v);
     draw_range(ren, m, us, o, v);
@@ -594,6 +611,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     draw_targets(ren, m, us, o, v, hover);
     draw_attacks(ren, m, us, o, v, hover);
     draw_units(ren, m, us, o, gs, v);
+    if planning then draw_ticks(ren, us, o^.side, v);
     draw_shots(ren, us, v);
     draw_blasts(ren, us, v);
     draw_alerts(ren, m, us, o, v);

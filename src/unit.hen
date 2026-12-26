@@ -43,6 +43,7 @@ type Unit as struct {
     bool guards;      # -- it guards something. Lasts over the rounds
     sint ward;        # -- the unit it guards, or NOBODY: then it guards a place
     map.Cell place;
+    bool ordered;     # -- the player gave it an order for the next round, to stay included
     Goal goal;        # -- what to attack at the end of its move. For one round, one attack
     sint prey;        # -- that enemy
     map.Cell mark;    # -- that location, or where the enemy was when it was chosen

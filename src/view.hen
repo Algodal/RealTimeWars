@@ -73,7 +73,20 @@ proc keep_in as (View v, sint cols, sint rows, r032 screen_w, r032 screen_h) Vie
     return {keep_side(v.x, cols * v.tile, screen_w), keep_side(v.y, rows * v.tile, screen_h), v.tile};
 }
 
-# export { View; CLOSEST; NORMAL; FARTHEST; centre; left_of; top_of; cell_at; farthest; zoom; keep_in; };
+# -- move the map just so far that a tile is on the screen, with 2 tiles around it
+proc reveal as (View v, sint col, sint row, r032 screen_w, r032 screen_h) View {
+    return {reveal_side(v.x, col, v.tile, screen_w), reveal_side(v.y, row, v.tile, screen_h), v.tile};
+}
+
+proc reveal_side as (r032 at, sint n, r032 tile, r032 screen) r032 {
+    r032 low = at + (n - 2) * tile;
+    r032 high = at + (n + 3) * tile;
+    if low < 0.0 then return at - low;
+    if high > screen then return at - (high - screen);
+    return at;
+}
+
+# export { reveal; View; CLOSEST; NORMAL; FARTHEST; centre; left_of; top_of; cell_at; farthest; zoom; keep_in; };
 
 # test "the map is centred" in "view" {
     View v = centre(10, 5, 64.0, 1280.0, 720.0);
@@ -139,4 +152,14 @@ proc keep_in as (View v, sint cols, sint rows, r032 screen_w, r032 screen_h) Vie
 # test "a map smaller than the screen stays in the middle" in "camera" {
     View v = keep_in({-77.0, 400.0, 96.0}, 10, 5, 1920.0, 1080.0);
     assert(v.x == 480.0 and v.y == 300.0);
+}
+
+# test "a tile off the screen is brought onto it, one on it moves nothing" in "view" {
+    View v = {0.0, 0.0, 100.0};
+    View a = reveal(v, 10, 5, 1920.0, 1080.0);
+    assert(a.x == 0.0 and a.y == 0.0);
+    a = reveal(v, 25, 5, 1920.0, 1080.0);
+    assert(left_of(a, 25) == 1920.0 - 300.0 and a.y == 0.0);
+    a = reveal({-1000.0, 0.0, 100.0}, 4, 5, 1920.0, 1080.0);
+    assert(left_of(a, 4) == 200.0);
 }

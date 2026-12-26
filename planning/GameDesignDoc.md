@@ -112,7 +112,11 @@ How attacking after a move works **(Decided)**:
 - All goals and attacks chosen are drawn on the map, like a military plan, and then the round plays it
   out. **(Decided)**
 
-Next: Tab goes to the next unit without an order.
+How Tab works **(To test)**:
+- Tab selects the next unit without an order, Shift and Tab the one before, and the map moves when that
+  unit is not on the screen. A group counts as one. When all have their orders nobody is selected.
+- A green tick marks every unit that has its order. To stay is an order too, and so is Hold. Chase and
+  Guard last over the rounds; all others end with the round.
 
 Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
 cover several tiles. **(Later)**
@@ -265,7 +269,7 @@ mode, not for the released game.
   leaves, the next member leads. **(Decided)**
 - To join, a unit must be within 2 tiles, as walked, of any member. **(Decided)**
 - Every group has its own shade. Selecting a member selects the whole group; the unit clicked is the
-  active one, and Tab or ctrl and click changes it. **(Decided; the keys too)**
+  active one, and ctrl and click changes it. **(Decided)**
 - Orders are given to the active unit, which goes as far as its own movement allows. The others take
   the same route, each from its own place, as far as they can: to the end of their movement, or to the
   last tile where they may stop. No two end on one tile. **(Decided)**

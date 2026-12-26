@@ -107,6 +107,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
         us^.all[i].chase = unit.NOBODY;
         us^.all[i].guards = false;
         us^.all[i].goal = unit.Goal.NONE;
+        us^.all[i].ordered = false;
     }
 }
 
@@ -133,6 +134,7 @@ proc give as (^Orders o, ^unit.Units us) {
         us^.all[o^.plan.who[i]].chase = unit.NOBODY;
         us^.all[o^.plan.who[i]].guards = false;
         us^.all[o^.plan.who[i]].goal = unit.Goal.NONE;
+        us^.all[o^.plan.who[i]].ordered = true;
     }
     o^.given = true;
 }
@@ -314,6 +316,34 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     if u != unit.NOBODY and us^.all[u].side == o^.side then pick(o, us, gs, m, u);
 }
 
+# -- the player told it what to do: for the next round, or until it is done
+proc has_order as (^unit.Units us, sint u) bool then return us^.all[u].ordered or us^.all[u].chase != unit.NOBODY or us^.all[u].guards;
+
+# -- its order is to hold: for the whole group
+proc hold as (^unit.Units us, ^group.Groups gs, sint u) {
+    clear(us, gs, u);
+    for 0..<us^.count -> sint i {
+        if i == u or group.together(gs, i, u) then us^.all[i].ordered = true;
+    }
+}
+
+# -- the unit after the selected one, or before it when step is -1, that has no order yet.
+# -- For a group that is its leader. NOBODY when all have theirs
+proc after as (^Orders o, ^unit.Units us, ^group.Groups gs, sint step) sint {
+    sint k = o^.selected;
+    for 0..<us^.count -> sint i {
+        if i > 0 or o^.active then k += step;    # -- with nobody selected, the last one comes first
+        if k >= us^.count then k = 0;
+        if k < 0 then k = us^.count - 1;
+        ^unit.Unit u = ptrof(us^.all[k]);
+        if u^.side != o^.side or u^.health <= 0 or has_order(us, k) then continue;
+        if group.group_of(gs, k) != group.NONE and not group.is_leader(gs, k) then continue;
+        if o^.active and k != o^.selected and group.together(gs, k, o^.selected) then continue;
+        return k;
+    }
+    return o^.active and not has_order(us, o^.selected) ? o^.selected : unit.NOBODY;
+}
+
 # -- hand the selection to another unit of the group. Not once a tile is pinned:
 # -- that route would be lost
 proc switch_to as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) bool {
@@ -369,7 +399,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1389,4 +1419,43 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
     cancel(ptrof(o), ptrof(us), ptrof(gs));
     assert(not o.active and us.all[0].goal == unit.Goal.NONE and us.all[0].route.count == 1);
+}
+
+# test "tab goes through the units without an order, both ways and round" in "tab" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    for 0..<4 -> sint i { unit.add(ptrof(us), ptrof(m), 2 + 4 * i, 5); }
+    us.all[2].side = unit.Side.RED;
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 0);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 1 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 3);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 2, 5);    # -- told to stay: that is an order
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    assert(has_order(ptrof(us), 0) and has_order(ptrof(us), 1));
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 3 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 3);
+    hold(ptrof(us), ptrof(gs), 3);
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == unit.NOBODY);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));    # -- unit 1 has none again, and is the only one
+    assert(not has_order(ptrof(us), 1) and after(ptrof(o), ptrof(us), ptrof(gs), 1) == 1);
+}
+
+# test "for tab a group is one unit" in "tab" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    Orders o;
+    for 0..<4 -> sint i { unit.add(ptrof(us), ptrof(m), 2 + i, 5); }
+    group.create(ptrof(gs), 1);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 1);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 2);    # -- the member, not the leader
+    assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 3 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 0);
+    hold(ptrof(us), ptrof(gs), 2);
+    assert(has_order(ptrof(us), 1) and has_order(ptrof(us), 2) and not has_order(ptrof(us), 3));
 }
