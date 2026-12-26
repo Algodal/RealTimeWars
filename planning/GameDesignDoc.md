@@ -108,7 +108,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 ### When do I give up?
 
 Stays until changed. A group has one answer, and a unit that joins takes it over. A unit is losing
-when its health is 30 or less. **(To test)**
+when its health is 30 or less. **(Decided)**
 
 | | Fall back (default) | Fight to the end |
 |---|---|---|
@@ -116,10 +116,10 @@ when its health is 30 or less. **(To test)**
 | Afterwards | alerts the player and holds there | keeps fighting, never leaves the area |
 | Nothing better near | gets as far away as it can | stands and fights |
 
-- It breaks off when it is hit, once a round, if an enemy it sees could reach it. **(To test)**
+- It breaks off when it is hit, once a round, if an enemy it sees could reach it. **(Decided)**
 - It uses the movement it has left. If that is too little to get out of range, it goes on in the next
-  round, unless it is given an order. **(To test)**
-- It never goes nearer to the enemy or past one. It leaves its group behind if it must. **(To test)**
+  round, unless it is given an order. **(Decided)**
+- It never goes nearer to the enemy or past one. It leaves its group behind if it must. **(Decided)**
 - Being outnumbered 2 to 1 may count as losing too. Left out until health alone is tried. **(Later)**
 
 ### Whom do I shoot? (Decided, automatic)
@@ -340,7 +340,7 @@ The game loop comes first, as small as possible.
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
-| 12 | Battles, health and damage done, giving up in review: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 12 | Battles, health and damage done, giving up done: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
