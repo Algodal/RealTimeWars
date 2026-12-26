@@ -134,11 +134,11 @@ one it can destroy in the fewest shots, which depends on health and cover; the c
 
 - Groups concentrate their fire: once enough shots are aimed at an enemy to destroy it, the others take
   the next one, or hold their fire when there is none. A member that cannot reach it shoots at its own
-  best choice. **(To test)**
-- Under return fire: enemies next to it, and those that attacked a member of its group. **(To test)**
-- When several attack it, it shoots back at the one it can destroy in the fewest shots. **(To test)**
+  best choice. **(Decided)**
+- Under return fire: enemies next to it, and those that attacked a member of its group. **(Decided)**
+- When several attack it, it shoots back at the one it can destroy in the fewest shots. **(Decided)**
 - Units that are not in a group do not wait for each other: two may shoot at one enemy where one shot
-  was enough. **(To test)**
+  was enough. **(Decided)**
 
 ### Battles
 
@@ -351,7 +351,7 @@ The game loop comes first, as small as possible.
 | 9 | Target: chase and attack one enemy | done |
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
-| 12 | Battles, health and damage done, giving up done, whom to shoot in review: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | |
+| 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
