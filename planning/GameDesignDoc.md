@@ -99,6 +99,7 @@ Stays until changed. A group has one answer, and a unit that joins takes it over
 | Ambush | holds fire until an enemy is within 1 tile, then strikes first |
 
 - Guard, Target and Hunt may always attack the enemies they are after.
+- Every shot is seen flying, and the round waits until the last one has landed. **(To test)**
 - One attack a round, plus one shot back. Units shoot while they move. **(Decided)**
 
 ### When do I give up?

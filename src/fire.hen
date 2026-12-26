@@ -61,8 +61,9 @@ proc say as (^unit.Unit u, unit.Says what) {
 
 # -- everybody who wants to attack does, moving or not; then those attacked shoot
 # -- back, whatever their command. All at the same moment: who comes first in the
-# -- list makes no difference
-proc shoot as (^unit.Units us) {
+# -- list makes no difference. True when there was a shot
+proc shoot as (^unit.Units us) bool {
+    bool any = false;
     [unit.MAX_UNITS bool] now;
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
@@ -70,6 +71,7 @@ proc shoot as (^unit.Units us) {
         u^.target = choice(us, i);
         if u^.target == unit.NOBODY then continue;
         now[i] = true;
+        any = true;
         if u^.fire == unit.Fire.AMBUSH { say(u, STRIKES); } else { say(u, FIRES); }
     }
     for 0..<us^.count -> sint i {
@@ -80,6 +82,7 @@ proc shoot as (^unit.Units us) {
         t^.answer = i;
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
+    return any;
 }
 
 # export { apart; steps; reach_of; choose; begin; shoot; };

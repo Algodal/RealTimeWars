@@ -12,12 +12,14 @@
 type Round as struct {
     sint played;      # -- how many rounds are over
     bool running;
+    r032 shots;       # -- seconds until the last shot has landed
 };
 
 type Spot as struct { r032 x, y; };    # -- a place in tiles, between two of them too
 
 proc begin as (^Round r, ^unit.Units us) {
     r^.running = true;
+    r^.shots = 0.0;
     fire.begin(us);
     for 0..<us^.count -> sint i {
         us^.all[i].left = us^.all[i].move;
@@ -70,7 +72,9 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<us^.count -> sint i {
         if not act(us, m, i, dt) then done = false;
     }
-    fire.shoot(us);
+    if r^.shots > 0.0 then r^.shots -= dt;
+    if fire.shoot(us) then r^.shots = rules.SHOT_TIME;
+    if r^.shots > 0.0 then done = false;
     if cover.take(us, gs, m) then done = false;
     if done { r^.running = false; r^.played += 1; }
 }
@@ -230,6 +234,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
     assert(us.all[0].target == 1 and us.all[1].answer == 0 and r.running);
     advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.0 / 3.0);
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), rules.SHOT_TIME);
     assert(us.all[0].y == 4 and not r.running);
 }
 
@@ -247,7 +252,10 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     Round r;
     begin(ptrof(r), ptrof(us));
     advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 1.1 / 3.0);
-    assert(not r.running and us.all[1].target == 0 and us.all[0].answer == 1);
+    assert(us.all[1].target == 0 and us.all[0].answer == 1);
+    assert(r.running);    # -- until the shots have landed
+    advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), rules.SHOT_TIME + 0.1);
+    assert(not r.running);
 }
 
 # test "told to target, a unit chases it round after round until it can shoot" in "chase" {
@@ -390,4 +398,27 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[1].target == 0 and us.all[0].x == 8 and us.all[0].y == 5 and us.all[0].post.x == 8);
+}
+
+# test "an enemy next to it in a forest is attacked in every round, for all to see" in "round" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 5, 4, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 4);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    Round r;
+    for 0..<3 {
+        begin(ptrof(r), ptrof(us));
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01);
+        assert(us.all[0].target == 1 and us.all[1].answer == 0 and r.running);
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), rules.SHOT_TIME - 0.1);
+        assert(r.running);
+        advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.2);
+        assert(not r.running and us.all[1].y == 4);
+    }
+    assert(r.played == 3);
 }

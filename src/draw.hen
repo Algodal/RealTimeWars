@@ -1,5 +1,6 @@
 # -- All drawing. It reads the game and never changes it.
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./view" as view;
 # import module "./path" as path;
@@ -377,6 +378,15 @@ proc draw_shot as (^sdl.Renderer ren, ^unit.Units us, view.View v, sint from, si
         sdl.RenderLine(ren, v.x + (a.x + 0.5) * v.tile + d, v.y + (a.y + 0.5) * v.tile + d,
                        v.x + (b.x + 0.5) * v.tile + d, v.y + (b.y + 0.5) * v.tile + d);
     }
+    # -- the shot itself flies along the line, then flashes where it hits
+    r032 flown = (rules.ALERT - us^.all[from].alert) / rules.SHOT_TIME;
+    if flown < 0.0 or flown > 1.0 then return;
+    r032 way = flown / 0.6;
+    r032 size = v.tile * 0.09;
+    if way > 1.0 { way = 1.0; size = v.tile * 0.24; }
+    r032 x = v.x + (a.x + (b.x - a.x) * way + 0.5) * v.tile + aside;
+    r032 y = v.y + (a.y + (b.y - a.y) * way + 0.5) * v.tile + aside;
+    circle(ren, x, y, size, {1.0, 0.95, 0.35, 1.0});
 }
 
 # -- the map and what is on it
@@ -404,8 +414,8 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
         }
     }
     draw_targets(ren, us, o, v, hover);
-    draw_shots(ren, us, v);
     draw_units(ren, us, o, gs, v);
+    draw_shots(ren, us, v);
     draw_alerts(ren, us, o, v);
 }
 
