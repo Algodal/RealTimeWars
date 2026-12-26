@@ -43,7 +43,7 @@ All **Decided**.
 - The right button always opens the menu of what is under the cursor: a unit, or a tile. **(Decided)**
 - Backspace cancels all choices of the selected unit at once. **(Decided)**
 - Esc undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
-  in the menu of any tile. **(Decided; quitting is To test)**
+  in the menu of any tile. **(Decided)**
 - During play, events may stop a unit or divert its path.
 
 ### Ending a round (Decided)
@@ -97,7 +97,7 @@ How moving works:
 - One that was stopped may use the movement it has left to step to cover. The player cannot use what is
   left once the round begins. **(Decided)**
 
-How attacking after a move works **(To test)**:
+How attacking after a move works **(Decided)**:
 - An order is made of two choices: where to go (the same place is fine), then what to attack from there:
   an enemy *or* a location, never both. The second may be left out. **(Decided)**
 - The unit keeps its shot for that attack, and makes it once its move is over. It still shoots back when
@@ -244,10 +244,10 @@ First numbers, to tune by playing:
 - Your own hidden units are drawn faded.
 - A unit told what to attack does not step to cover in that round, nor does one that has attacked from
   where it was sent. One sent somewhere that is shot at without attacking may, with what it has left.
-  Falling back when losing still comes first. **(Decided; the last two To test)**
+  Falling back when losing still comes first. **(Decided)**
 - Every step, to cover and falling back too, is paid from the unit's movement for the round and goes at
   its normal speed. Without enough movement left it does not happen. **(Decided)**
-- A unit reacts to a shot when it has landed, not while it flies. **(To test)**
+- A unit reacts to a shot when it has landed, not while it flies. **(Decided)**
 
 ### Testing without enemy AI
 
