@@ -30,6 +30,7 @@ proc begin as (^Round r, ^unit.Units us) {
         us^.all[i].left = us^.all[i].move;
         us^.all[i].attacked = false;
         us^.all[i].stopped = false;
+        us^.all[i].ordered = false;    # -- for one round. A chase or a guard goes on
         us^.all[i].sent = us^.all[i].route.count > 1;
         us^.all[i].told = us^.all[i].goal != unit.Goal.NONE;
         us^.all[i].covering = false;
@@ -1721,4 +1722,36 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
         }
         assert(not r.running);
     }
+}
+
+# test "in the next round a unit waits for a new order" in "round" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    us.all[0].ordered = true;
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<10 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and not us.all[0].ordered);
+}
+
+# test "one that falls back shoots back, but makes no attack of its own" in "retreat" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 5);
+    unit.add(ptrof(us), ptrof(m), 8, 5);
+    us.all[0].health = 70;
+    us.all[1].side = unit.Side.RED;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    us.all[1].route.count = 4;    # -- it shoots on its way, and comes next to it
+    for 0..<4 -> sint i { us.all[1].route.cells[i] = {8 - i, 5}; }
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[0].says == unit.Says.RETREATS);
+    assert(us.all[0].answer == 1 and us.all[0].target == unit.NOBODY and us.all[1].health == 70);
 }

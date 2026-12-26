@@ -31,6 +31,7 @@ proc can_hit as (^unit.Units us, ^map.Map m, sint u, sint foe) bool {
 proc may_attack as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) bool {
     ^unit.Unit me = ptrof(us^.all[u]);
     if me^.slips or not can_hit(us, m, u, foe) then return false;
+    if me^.broke and me^.losing == unit.Losing.FALL_BACK then return false;    # -- it only wants to get away
     if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR or guard.threatens(us, u, foe) then return true;
     sint victim = us^.all[foe].target;
     return victim != unit.NOBODY and not now^[foe] and group.together(gs, u, victim);

@@ -95,7 +95,7 @@ proc do_item as (menu.Item it, sint u) {
     if it.act == menu.Action.FIRE   then fire.choose(ptrof(units), ptrof(groups), u, it.fire);
     if it.act == menu.Action.LOSING then retreat.choose(ptrof(units), ptrof(groups), u, it.losing);
     if it.act == menu.Action.HOLD {
-        order.clear(ptrof(units), ptrof(groups), u);
+        order.hold(ptrof(units), ptrof(groups), u);
         if orders.selected == u or group.together(ptrof(groups), orders.selected, u) then order.let_go(ptrof(orders));
         return;
     }
@@ -160,6 +160,16 @@ proc open_menu as (map.Cell c, r032 px, r032 py) {
     can.strike = can.select and order.can_strike(ptrof(orders), ptrof(units), ptrof(field), c.x, c.y);
     can.ward = can.select and map.inside(ptrof(field), c.x, c.y);
     menu.show_tile(ptrof(popup), c, u, can, px, py, SCREEN_W, SCREEN_H);
+}
+
+# -- select the next unit and bring it onto the screen. No order is given or changed
+proc select_next as (sint step) {
+    popup.open = false;
+    sint u = order.after(ptrof(orders), ptrof(units), ptrof(groups), step);
+    if u == unit.NOBODY then return;
+    order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
+    camera = view.reveal(camera, units.all[u].x, units.all[u].y, SCREEN_W, SCREEN_H);
+    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
 }
 
 # -- the last choice is taken back
@@ -245,8 +255,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
             order.let_go(ptrof(orders));
             if orders.side == unit.Side.BLUE { orders.side = RED; } else { orders.side = BLUE; }
         }
-        if k == sdl.SDLK_TAB and orders.active then
-            order.switch_to(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), group.next_member(ptrof(groups), orders.selected));
+        if k == sdl.SDLK_TAB then select_next(held.shift_l or held.shift_r ? -1 : 1);
     }
     if k == sdl.SDLK_SPACE and not game.running then play();
     if k == sdl.SDLK_F11 then switch_screen(win);
@@ -377,7 +386,7 @@ proc main as () s032 {
         # -- log a failing screen once, not on every frame
         find_cursor(ren);
         draw.begin(ren);
-        draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, view.cell_at(camera, mouse_x, mouse_y));
+        draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, view.cell_at(camera, mouse_x, mouse_y), not game.running);
         draw.panels(ren, ptrof(field), view.cell_at(camera, mouse_x, mouse_y), ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
         bool ok = sdl.RenderPresent(ren);
         if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
