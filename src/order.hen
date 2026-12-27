@@ -26,8 +26,9 @@ type Orders as struct {
     unit.Beat beat;       # -- the part of its way that is fixed
     path.Path tail;       # -- the part that follows the cursor
     path.Reach roam;      # -- where that can go
+    sint tiles;           # -- how long the whole way can be
     sint marks;           # -- how often a part was fixed: a point, or only a bend
-    [rules.PATROL_TILES + 1 sint] ends;    # -- how long the way was before each
+    [path.MAX_STEPS + 1 sint] ends;    # -- how long the way was before each
     bool given;           # -- its order is given: the arrow no longer follows the cursor
     sint selected;        # -- which unit
     path.Path arrow;      # -- the whole route shown: pinned, then loose
@@ -249,12 +250,13 @@ proc choose_beat as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     o^.choosing = true;
     o^.marking = true;
     o^.marks = 0;
+    o^.tiles = group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_PATROL : rules.INFANTRY_PATROL;
     o^.beat = {path.start(us^.all[o^.selected].x, us^.all[o^.selected].y)};
     look_round(o, us, gs, m);
 }
 
 # -- a patrol is measured in tiles, whatever the ground: how many are left
-proc beat_left as (^Orders o) sint then return rules.PATROL_TILES + 1 - o^.beat.way.count;
+proc beat_left as (^Orders o) sint then return o^.tiles + 1 - o^.beat.way.count;
 
 proc counts as (^Orders o, ^unit.Units us, ^group.Groups gs) path.Kind then return path.in_tiles(group.travels(gs, us, o^.selected));
 
@@ -1587,14 +1589,14 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     Orders o;
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
     choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3 + rules.PATROL_TILES, 5);
-    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.PATROL_TILES + 1);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3 + rules.INFANTRY_PATROL, 5);
+    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.INFANTRY_PATROL + 1);
     choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
-    for 0..<rules.PATROL_TILES -> sint i {    # -- as many points as tiles
-        assert(o.choosing and beat_left(ptrof(o)) == rules.PATROL_TILES - i);
+    for 0..<rules.INFANTRY_PATROL -> sint i {    # -- as many points as tiles
+        assert(o.choosing and beat_left(ptrof(o)) == rules.INFANTRY_PATROL - i);
         click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 4 + i, 5);
     }
-    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.PATROL_TILES + 1);
+    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.INFANTRY_PATROL + 1);
 }
 
 # test "undo takes back point by point, then the choosing; cancel takes back all" in "patrol" {
@@ -1659,7 +1661,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     for 6..<9 -> sint y { hover(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, y); }    # -- down first, then right
     pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 8);
     pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 8);    # -- does not finish it
-    assert(o.choosing and o.marks == 1 and beat_left(ptrof(o)) == rules.PATROL_TILES - 5);
+    assert(o.choosing and o.marks == 1 and beat_left(ptrof(o)) == rules.INFANTRY_PATROL - 5);
     assert(o.beat.way.cells[3].x == 3 and o.beat.way.cells[3].y == 8 and not o.beat.points[5]);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 6);
     pin(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 6);
@@ -1684,9 +1686,32 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
     choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 13, 5);
-    assert(beat_left(ptrof(o)) == rules.PATROL_TILES - 10);
+    assert(beat_left(ptrof(o)) == rules.TRUCK_PATROL - 10);
     map.fill(ptrof(m), 14, 5, 1, 1, map.Tile.MOUNTAIN);
     look_round(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 14, 5);    # -- no truck goes there
-    assert(beat_left(ptrof(o)) == rules.PATROL_TILES - 10);
+    assert(beat_left(ptrof(o)) == rules.TRUCK_PATROL - 10);
+}
+
+# test "a truck patrols further, but not in a group with infantry" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 6);
+    unit.become(ptrof(us.all[0]), path.Kind.TRUCK);
+    Orders o;
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(beat_left(ptrof(o)) == rules.INFANTRY_PATROL);
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(beat_left(ptrof(o)) == rules.TRUCK_PATROL);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3 + rules.TRUCK_PATROL, 5);
+    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.TRUCK_PATROL + 1);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(beat_left(ptrof(o)) == rules.INFANTRY_PATROL);
 }

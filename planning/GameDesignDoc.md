@@ -142,7 +142,8 @@ How Guard works **(Decided)**:
 How Patrol works **(To test)**:
 - Select a unit, press P, and click one point or more. The route starts where the unit stands. Click the
   last point again to finish; with no tiles left it finishes by itself.
-- The whole route has 12 tiles, and its points share them. Tiles are counted, not movement, and the
+- The whole route has 12 tiles for infantry and 24 for a truck, and its points share them. A truck in a
+  group with infantry has 12. Tiles are counted, not movement, and the
   number left is shown at the cursor. **(Decided)**
 - The route follows the cursor exactly. Shift and click fixes a bend without making a point.
   **(Decided)**
@@ -235,7 +236,7 @@ First numbers, to tune by playing:
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
-| Patrol route | up to 12 tiles, shared by all its points |
+| Patrol route | up to 12 tiles, a truck 24, shared by all its points |
 | Hunt area | 5 tiles around the chosen point |
 
 ### Terrain, cover and hiding

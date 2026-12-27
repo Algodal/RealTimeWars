@@ -52,7 +52,7 @@ to the test list in `CMakeLists.txt`.
 | Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
 | T, then left click | guard: a unit of yours, or a tile. Esc cancels |
-| P, then left clicks | patrol there and back through one point or more, 12 tiles in all. The way follows the cursor; Shift and left click fixes a bend without a point. Click the last point again to finish; Esc takes back a point or bend |
+| P, then left clicks | patrol there and back through one point or more, 12 tiles in all, 24 for a truck. The way follows the cursor; Shift and left click fixes a bend without a point. Click the last point again to finish; Esc takes back a point or bend |
 | 1, 2 | when it shoots: return fire, shoot on sight |
 | 3, 4 | when it is losing: fall back, fight to the end |
 | F2 | command the other side (for testing, there is no enemy AI yet) |
