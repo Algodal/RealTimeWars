@@ -9,13 +9,18 @@
 # import module "./editor" as editor;
 # import module "./draw" as draw;
 
-r032 LEFT   as 24.0;     # -- where the panel is
-r032 TOP    as 24.0;
-r032 WIDTH  as 330.0;
-r032 SIDE   as 378.0;    # -- the panel and some room: the map begins here
-r032 HEIGHT as 54.0;     # -- of one brush
+r032 LEFT   as 16.0;     # -- where the panel is
+r032 TOP    as 16.0;
+r032 WIDTH  as 376.0;
+r032 SIDE   as 408.0;    # -- the panel and some room: the map begins here
+r032 HEIGHT as 46.0;     # -- of one brush
 r032 HEAD   as 64.0;     # -- of the title above them
-r032 FOOT   as 176.0;    # -- of the help below them
+r032 FOOT   as 410.0;    # -- of the size and the help below them
+r032 ROW    as 34.0;     # -- of one side of the map
+r032 BUTTON as 56.0;     # -- a minus or a plus
+r032 STEP   as 64.0;     # -- from the minus to the plus
+r032 MINUS     as LEFT + 232.0;
+r032 SIDES_TOP as TOP + HEAD + HEIGHT * 10 + 46.0;    # -- after the 10 brushes
 
 proc in_panel as (r032 px, r032 py) bool {
     return px >= LEFT and px < LEFT + WIDTH and py >= TOP and py < TOP + HEAD + HEIGHT * editor.BRUSHES + FOOT;
@@ -52,7 +57,7 @@ proc show_map as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, view.Vi
     sdl.RenderFillRect(ren, ptrof(t));
 }
 
-proc show_panel as (^sdl.Renderer ren, ^editor.Editor e, r032 mx, r032 my) {
+proc show_panel as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, r032 mx, r032 my) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
     sdl.FRect back = {LEFT, TOP, WIDTH, HEAD + HEIGHT * editor.BRUSHES + FOOT};
     sdl.RenderFillRect(ren, ptrof(back));
@@ -70,7 +75,7 @@ proc show_panel as (^sdl.Renderer ren, ^editor.Editor e, r032 mx, r032 my) {
         }
         # -- a picture of what it paints, its name, its key
         r032 px = LEFT + 16.0;
-        r032 py = y + 7.0;
+        r032 py = y + 3.0;
         if i < 5 {
             [5 map.Tile] tiles = {PLAIN, ROAD, FOREST, MOUNTAIN, MARSH};
             draw.draw_tile(ren, tiles[i], px, py, 40.0);
@@ -80,7 +85,7 @@ proc show_panel as (^sdl.Renderer ren, ^editor.Editor e, r032 mx, r032 my) {
         }
         sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
         r032 tx = LEFT + 72.0;
-        r032 ty = y + 19.0;
+        r032 ty = y + 15.0;
         if i == 0 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Plains" 0));
         if i == 1 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Road" 0));
         if i == 2 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Forest" 0));
@@ -93,22 +98,64 @@ proc show_panel as (^sdl.Renderer ren, ^editor.Editor e, r032 mx, r032 my) {
         sdl.RenderDebugTextFormat(ren, (LEFT + WIDTH - 32.0) / 2.0, ty / 2.0, @(.direct) ptrof("%d" 0), i == 9 ? 0 : i + 1);
         sdl.SetRenderScale(ren, 1.0, 1.0);
     }
-    r032 y = TOP + HEAD + HEIGHT * editor.BRUSHES + 16.0;
+    show_sides(ren, s, mx, my);
+    r032 y = SIDES_TOP + ROW * 4 + 18.0;
     sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
     draw.text(ren, LEFT + 16.0, y,         2.0, @(.direct) ptrof("Undo      Ctrl+Z" 0));
-    draw.text(ren, LEFT + 16.0, y + 30.0,  2.0, @(.direct) ptrof("Save      Ctrl+S" 0));
-    draw.text(ren, LEFT + 16.0, y + 60.0,  2.0, @(.direct) ptrof("Play it       F3" 0));
+    draw.text(ren, LEFT + 16.0, y + 26.0,  2.0, @(.direct) ptrof("Save      Ctrl+S" 0));
+    draw.text(ren, LEFT + 16.0, y + 52.0,  2.0, @(.direct) ptrof("Save as   Shift+Ctrl+S" 0));
+    draw.text(ren, LEFT + 16.0, y + 78.0,  2.0, @(.direct) ptrof("Open      Ctrl+O" 0));
+    draw.text(ren, LEFT + 16.0, y + 104.0, 2.0, @(.direct) ptrof("New map   Ctrl+N" 0));
+    draw.text(ren, LEFT + 16.0, y + 130.0, 2.0, @(.direct) ptrof("Play it   F3" 0));
     if editor.unsaved(e) {
         sdl.SetRenderDrawColor(ren, 245, 205, 50, 255);
-        draw.text(ren, LEFT + 16.0, y + 110.0, 2.0, @(.direct) ptrof("Not saved" 0));
+        draw.text(ren, LEFT + 16.0, y + 166.0, 2.0, @(.direct) ptrof("Not saved" 0));
     } else {
         sdl.SetRenderDrawColor(ren, 110, 215, 120, 255);
-        draw.text(ren, LEFT + 16.0, y + 110.0, 2.0, @(.direct) ptrof("Saved" 0));
+        draw.text(ren, LEFT + 16.0, y + 166.0, 2.0, @(.direct) ptrof("No changes to save" 0));
     }
 }
 
+# -- the size of the map, and a minus and a plus for every side
+proc show_sides as (^sdl.Renderer ren, ^mapfile.Sheet s, r032 mx, r032 my) {
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    sdl.RenderDebugTextFormat(ren, (LEFT + 16.0) / 2.0, (SIDES_TOP - 28.0) / 2.0, @(.direct) ptrof("Size %d x %d" 0), s^.field.cols, s^.field.rows);
+    sdl.SetRenderScale(ren, 1.0, 1.0);
+    sint under = arrow_at(mx, my);
+    for 0..<4 -> sint i {
+        r032 y = SIDES_TOP + ROW * i;
+        sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
+        if i == 0 then draw.text(ren, LEFT + 16.0, y + 9.0, 2.0, @(.direct) ptrof("Left" 0));
+        if i == 1 then draw.text(ren, LEFT + 16.0, y + 9.0, 2.0, @(.direct) ptrof("Right" 0));
+        if i == 2 then draw.text(ren, LEFT + 16.0, y + 9.0, 2.0, @(.direct) ptrof("Top" 0));
+        if i == 3 then draw.text(ren, LEFT + 16.0, y + 9.0, 2.0, @(.direct) ptrof("Bottom" 0));
+        for 0..<2 -> sint k {
+            sdl.FRect box = {MINUS + STEP * k, y + 2.0, BUTTON, ROW - 4.0};
+            bool can = editor.can_resize(s, @(.trust) cast(i), k == 1);
+            sdl.SetRenderDrawColor(ren, 50, 60, 75, 255);
+            if can and under == i * 2 + k then sdl.SetRenderDrawColor(ren, 50, 110, 190, 255);
+            sdl.RenderFillRect(ren, ptrof(box));
+            sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+            if not can then sdl.SetRenderDrawColor(ren, 105, 110, 118, 255);
+            if k == 0 then draw.text(ren, box.x + 20.0, y + 9.0, 2.0, @(.direct) ptrof("-" 0));
+            if k == 1 then draw.text(ren, box.x + 20.0, y + 9.0, 2.0, @(.direct) ptrof("+" 0));
+        }
+    }
+}
+
+# -- the button under this place: 2 for every side, minus then plus. -1: none
+proc arrow_at as (r032 px, r032 py) sint {
+    for 0..<8 -> sint i {
+        sint row = i / 2;
+        r032 x = MINUS + STEP * (i - row * 2);
+        if px >= x and px < x + BUTTON and py >= SIDES_TOP + ROW * row and py < SIDES_TOP + ROW * (row + 1) then return i;
+    }
+    return -1;
+}
+
 # -- the file that is saved to, at the bottom of the screen
-proc show_file as (^sdl.Renderer ren, mapfile.Text file, r032 bottom) {
+proc show_file as (^sdl.Renderer ren, @(.ro, .nullterm) Raw<^[data]> file, r032 bottom) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
     sdl.FRect back = {LEFT, bottom - 46.0, sdl.strlen(file) * 16.0 + 32.0, 34.0};
     sdl.RenderFillRect(ren, ptrof(back));
@@ -116,4 +163,4 @@ proc show_file as (^sdl.Renderer ren, mapfile.Text file, r032 bottom) {
     draw.text(ren, LEFT + 16.0, bottom - 37.0, 2.0, file);
 }
 
-# export { SIDE; in_panel; brush_at; show_map; show_panel; show_file; };
+# export { SIDE; arrow_at; in_panel; brush_at; show_map; show_panel; show_file; };

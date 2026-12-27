@@ -1,0 +1,90 @@
+# -- The system's windows to choose a file, for the map editor. They answer later, and maybe
+# -- from another thread: the answer comes to the main loop as an event.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./report" as report;
+
+type Text as @(.ro, .nullterm) Raw<^[data]>;
+type Asked as enum { NOTHING, OPEN, SAVE };
+
+sint ROOM as 1024;    # -- letters of a path, with the 0 at its end
+
+Asked asked;                       # -- the window that is open now
+[ROOM data] path;                  # -- the file chosen, or why there is none
+[2 sdl.DialogFileFilter] kinds;    # -- SDL reads them until it answers
+
+s032 CHOSEN    as 1;
+s032 CANCELLED as 2;
+s032 FAILED    as 3;
+
+proc is_open as () bool then return asked != Asked.NOTHING;
+
+proc fill_kinds as () {
+    kinds[0] = {@(.direct) ptrof("RTW maps" 0), @(.direct) ptrof("txt" 0)};
+    kinds[1] = {@(.direct) ptrof("All files" 0), @(.direct) ptrof("*" 0)};
+}
+
+# -- begin is the folder or the file the window starts with
+proc open as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> begin) {
+    if is_open() then return;
+    asked = OPEN;
+    fill_kinds();
+    sdl.ShowOpenFileDialog(answered, 0, win, Raw(ptrof(kinds[0])), 2, begin, false);
+}
+
+proc save as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> begin) {
+    if is_open() then return;
+    asked = SAVE;
+    fill_kinds();
+    sdl.ShowSaveFileDialog(answered, 0, win, Raw(ptrof(kinds[0])), 2, begin);
+}
+
+# -- SDL calls this, maybe from another thread
+proc answered as @(.callconv("C")) (Raw<^void> with, @(.ro) Raw<^@(.ro) Raw<^[data]>> files, s032 kind) {
+    # unused with;
+    # unused kind;
+    sdl.Event e;
+    e.user._type = cast<u032>(sdl.EventType.EVENT_USER);
+    e.user._code = CHOSEN;
+    Raw<^[data]> to = Raw(ptrof(path));
+    if files == 0 {
+        e.user._code = FAILED;
+        sdl.strlcpy(to, sdl.GetError(), cast<u064>(ROOM));
+    }
+    else if @(.trust) files^ == 0 { e.user._code = CANCELLED; }
+    else if sdl.strlcpy(to, @(.trust) cast(files^), cast<u064>(ROOM)) >= cast<u064>(ROOM - 8) {    # -- room for .txt and .new
+        e.user._code = FAILED;
+        sdl.strlcpy(to, @(.direct) ptrof("Its path is too long" 0), cast<u064>(ROOM));
+    }
+    if not sdl.PushEvent(ptrof(e)) then report.warn(@(.direct) ptrof("The file window has no answer" 0));
+}
+
+# -- the event of an answer: which window it was, or NOTHING when no file was chosen
+proc take as (^sdl.Event e) Asked {
+    Asked was = asked;
+    asked = NOTHING;
+    if e^.user._code == CHOSEN then return was;
+    if e^.user._code == FAILED {
+        sdl.SetError(@(.direct) ptrof("%s" 0), Raw(ptrof(path)));
+        report.fatal(@(.direct) ptrof("RTW could not choose a file" 0));
+    }
+    return NOTHING;
+}
+
+# -- a file name without an ending gets .txt. True: it had none
+proc add_ending as () bool {
+    sint n = 0;
+    bool ending = false;
+    loop path[n] != 0 {
+        if path[n] == 0c"." then ending = true;
+        if path[n] == 0c"/" or path[n] == 0c"\\" then ending = false;
+        n += 1;
+    }
+    if ending then return false;
+    [5 data] more = {0c".", 0c"t", 0c"x", 0c"t", 0};
+    for 0..<5 -> sint i { path[n + i] = more[i]; }
+    return true;
+}
+
+proc chosen as () Text then return @(.trust) cast(ptrof(path));
+
+# export { Asked; ROOM; is_open; open; save; take; add_ending; chosen; };

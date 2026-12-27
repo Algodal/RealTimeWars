@@ -25,4 +25,23 @@ proc map_wrong as (@(.ro, .nullterm) Raw<^[data]> file, sint line, @(.ro, .nullt
     sdl.ShowSimpleMessageBox(sdl.MESSAGEBOX_ERROR, @(.direct) ptrof("RTW could not read the map" 0), all, 0);
 }
 
-# export { fatal; warn; map_wrong; };
+# -- ask the player something. The number of the button: the first is for Enter, the last for
+# -- Escape, which is also the answer when the question could not be asked
+proc ask as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> what, ^[4 @(.ro, .nullterm) Raw<^[data]>] labels, sint count) sint {
+    [4 sdl.MessageBoxButtonData] buttons;
+    for 0..<count -> sint i { buttons[i] = {0, @(.reduce) s032(i), labels^[i]}; }
+    buttons[0].flags = sdl.MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+    buttons[count - 1].flags = sdl.MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+    sdl.MessageBoxData box;
+    box.flags = sdl.MESSAGEBOX_WARNING;
+    box.window = win;
+    box.title = @(.direct) ptrof("RTW" 0);
+    box.message = what;
+    box.numbuttons = @(.reduce) s032(count);
+    box.buttons = Raw(ptrof(buttons[0]));
+    s032 answer = -1;
+    if not sdl.ShowMessageBox(Raw(ptrof(box)), Raw(ptrof(answer))) then warn(@(.direct) ptrof("Could not ask the player" 0));
+    return answer < 0 ? count - 1 : sint(answer);
+}
+
+# export { ask; fatal; warn; map_wrong; };

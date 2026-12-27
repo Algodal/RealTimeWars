@@ -81,8 +81,15 @@ F3 opens it, F3 again plays the map from its beginning. Only debug builds have i
 | left button, held | paint. A tile turns red where the choice cannot go |
 | Ctrl+Z | take back the last stroke |
 | Ctrl+S | save to the file named at the bottom of the screen |
+| Shift+Ctrl+S | save to another file |
+| Ctrl+O | open another map |
+| Ctrl+N | a new map of plains, in one of three sizes (`new_maps` in `src/rules.hen`) |
+| - and + in the panel | remove or add a column or row at that side; with Shift five at once |
 
-The camera moves as in the game. Closing the game or pressing F5 with unsaved changes asks first. Saving
+A map has 1 to 64 columns and rows. What is on a removed line goes with it, and undo brings it back.
+
+The camera moves as in the game. Closing the game, opening or starting another map, or pressing F5 with
+unsaved changes asks first. Saving
 writes the notes of a file together at its top. With `--target run` the file is the one in the
 project's `maps/`; started any other way without a name, it is the copy beside `rtw.exe`.
 
@@ -110,6 +117,7 @@ there stays.
 | `src/mapfile.hen` | reading a map file (rules, no SDL) |
 | `src/editor.hen` | the map editor: painting, placing units, undo (rules, no SDL) |
 | `src/edit_screen.hen` | what the map editor shows |
+| `src/file_window.hen` | the system's windows to open and save a file |
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |

@@ -452,7 +452,7 @@ The game loop comes first, as small as possible.
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
-| 14 | Saved maps (done), developer map editor (painting, units, undo, saving; to test), then map size and new maps, then debug mode | |
+| 14 | Saved maps (done), developer map editor (painting, units, undo, saving; map size, new, open and save as: to test), then debug mode | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |

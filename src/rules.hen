@@ -68,9 +68,13 @@ sint COVER_STEP as 1;
 sint GROUP_MOST  as 6;        # -- members
 sint GROUP_APART as 2;        # -- tiles between a member and the next
 
+# -- the sizes the map editor offers for a new map. Every side can be changed afterwards
+type Size as struct { sint cols, rows; };
+[3 Size] new_maps = {{20, 12}, {30, 20}, {48, 32}};
+
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; INFANTRY_HUNT; TRUCK_HUNT; INFANTRY_HUNT_AWAY; TRUCK_HUNT_AWAY; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; INFANTRY_HUNT; TRUCK_HUNT; INFANTRY_HUNT_AWAY; TRUCK_HUNT_AWAY; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; Size; new_maps; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }
