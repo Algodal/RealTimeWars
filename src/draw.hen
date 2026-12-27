@@ -20,20 +20,24 @@ r032 GAP as 2.0;    # -- the grid line between two tiles
 proc draw_map as (^sdl.Renderer ren, ^map.Map m, view.View v, map.Cell hover) {
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            map.Tile t = map.tile_at(m, x, y);
-            sdl.SetRenderDrawColor(ren, 122, 178, 92, 255);
-            if t == map.Tile.ROAD then sdl.SetRenderDrawColor(ren, 172, 168, 158, 255);
-            if t == map.Tile.FOREST then sdl.SetRenderDrawColor(ren, 86, 142, 70, 255);
-            if t == map.Tile.MOUNTAIN then sdl.SetRenderDrawColor(ren, 168, 146, 108, 255);
-            if t == map.Tile.MARSH then sdl.SetRenderDrawColor(ren, 112, 142, 112, 255);
-            sdl.FRect r = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
-            sdl.RenderFillRect(ren, ptrof(r));
-            draw_terrain(ren, t, r.x, r.y, v.tile);
+            draw_tile(ren, map.tile_at(m, x, y), view.left_of(v, x), view.top_of(v, y), v.tile);
             if x != hover.x or y != hover.y then continue;
             sdl.SetRenderDrawColor(ren, 255, 255, 200, 90);
+            sdl.FRect r = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
             sdl.RenderFillRect(ren, ptrof(r));
         }
     }
+}
+
+proc draw_tile as (^sdl.Renderer ren, map.Tile t, r032 x, r032 y, r032 size) {
+    sdl.SetRenderDrawColor(ren, 122, 178, 92, 255);
+    if t == map.Tile.ROAD then sdl.SetRenderDrawColor(ren, 172, 168, 158, 255);
+    if t == map.Tile.FOREST then sdl.SetRenderDrawColor(ren, 86, 142, 70, 255);
+    if t == map.Tile.MOUNTAIN then sdl.SetRenderDrawColor(ren, 168, 146, 108, 255);
+    if t == map.Tile.MARSH then sdl.SetRenderDrawColor(ren, 112, 142, 112, 255);
+    sdl.FRect r = {x, y, size - GAP, size - GAP};
+    sdl.RenderFillRect(ren, ptrof(r));
+    draw_terrain(ren, t, x, y, size);
 }
 
 proc draw_terrain as (^sdl.Renderer ren, map.Tile t, r032 x, r032 y, r032 size) {
@@ -146,16 +150,19 @@ proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders
             circle(ren, x, y - v.tile * 0.16, v.tile * 0.12, {1.0, 1.0, 1.0, 1.0});
             circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, shade(old));
         }
-        sint health = us^.all[i].shown;
-        r032 size = v.tile / 46.0;    # -- a letter is 8 x 8
-        r032 half = health > 99 ? 12.0 : (health > 9 ? 8.0 : 4.0);
-        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
-        sdl.SetRenderScale(ren, size, size);
-        sdl.RenderDebugTextFormat(ren, x / size - half, y / size - 1.0, @(.direct) ptrof("%d" 0), health);
-        sdl.SetRenderScale(ren, 1.0, 1.0);
-        draw_health(ren, x, y + v.tile * 0.24, v.tile * 0.5, health);
-        sdl.SetRenderScale(ren, 1.0, 1.0);
+        draw_strength(ren, x, y, v.tile, us^.all[i].shown);
     }
+}
+
+# -- the health of a unit in the middle of a tile at x, y: a number and a bar
+proc draw_strength as (^sdl.Renderer ren, r032 x, r032 y, r032 tile, sint health) {
+    r032 size = tile / 46.0;    # -- a letter is 8 x 8
+    r032 half = health > 99 ? 12.0 : (health > 9 ? 8.0 : 4.0);
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    sdl.SetRenderScale(ren, size, size);
+    sdl.RenderDebugTextFormat(ren, x / size - half, y / size - 1.0, @(.direct) ptrof("%d" 0), health);
+    sdl.SetRenderScale(ren, 1.0, 1.0);
+    draw_health(ren, x, y + tile * 0.24, tile * 0.5, health);
 }
 
 # -- green, then yellow, then red
@@ -707,4 +714,4 @@ proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^
     draw_menu(ren, n, us, mx, my);
 }
 
-# export { begin; board; panels; };
+# export { begin; board; panels; draw_map; draw_tile; draw_strength; shape; text; };

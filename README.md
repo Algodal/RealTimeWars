@@ -61,6 +61,7 @@ to the test list in `CMakeLists.txt`.
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
+| F3 | the map editor, and back to playing (debug build only) |
 | F5 | start the map again, reading its file again |
 | F11 | fullscreen on and off |
 
@@ -69,6 +70,23 @@ to the test list in `CMakeLists.txt`.
 A map is a text file in `maps/`. `cmake --build --preset debug --target run` plays `maps/start.txt`; change
 the file, press F5, and the change is there. To play another one: `build/debug/rtw.exe maps/hunt.txt`, or
 `cmake --preset debug -DRTW_MAP=maps/hunt.txt` to make it the one that `run` plays.
+
+### The map editor
+
+F3 opens it, F3 again plays the map from its beginning. Only debug builds have it.
+
+| Input | Does |
+|---|---|
+| 1 to 9, 0, or a click in the panel | choose what to paint; 0 removes units |
+| left button, held | paint. A tile turns red where the choice cannot go |
+| Ctrl+Z, Escape | take back the last stroke |
+| Ctrl+S | save to the file named at the bottom of the screen |
+
+The camera moves as in the game. Closing the game or pressing F5 with unsaved changes asks first. Saving
+writes the notes of a file together at its top. With `--target run` the file is the one in the
+project's `maps/`; started any other way without a name, it is the copy beside `rtw.exe`.
+
+### The file
 
 | Line | Says |
 |---|---|
@@ -90,6 +108,8 @@ there stays.
 | `src/rules.hen` | **the numbers of the game, all in one place:** movement, terrain, range, cover, groups. Change them here |
 | `src/map.hen` | the map: a grid of tiles (rules, no SDL) |
 | `src/mapfile.hen` | reading a map file (rules, no SDL) |
+| `src/editor.hen` | the map editor: painting, placing units, undo (rules, no SDL) |
+| `src/edit_screen.hen` | what the map editor shows |
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |
