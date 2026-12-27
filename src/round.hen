@@ -1986,7 +1986,6 @@ proc play as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
     map.Map m;
     map.clear(ptrof(m), 40, 16);
     unit.Units us;
-    group.Groups gs;
     unit.add(ptrof(us), ptrof(m), 6, 8);
     unit.add(ptrof(us), ptrof(m), 11, 8);
     us.all[1].side = unit.Side.RED;
