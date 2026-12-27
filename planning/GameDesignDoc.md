@@ -162,8 +162,8 @@ How Hunt works **(To test)**:
   of the area, the nearest first, from the tile beside it. When all are done it starts again.
 - With nothing to search it waits in the area, in a hiding place if there is one.
 - When the enemy it is after hides, it goes to where it was last seen, and searches on from there.
-- The middle of the area is at most 9 tiles from the unit, 15 for a truck. The area follows the cursor and
-  stops there.
+- The middle of the area is at most 9 tiles from the unit, 15 for a truck. While choosing, those tiles are
+  shaded. With the cursor further away no area is shown, and a click does nothing.
 - It does not follow an enemy out of the area. That is Chase.
 - Of two ways as short it takes the one through forest or marsh. It makes no detour to hide.
 - A group hunts as one: the leader searches, the others stay next to it, and all attack what it finds.
