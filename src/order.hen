@@ -257,16 +257,22 @@ proc area_size as (^Orders o, ^unit.Units us, ^group.Groups gs) sint {
     return group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT : rules.INFANTRY_HUNT;
 }
 
-# -- how far from the unit the middle of that area can be
-proc area_away as (^Orders o, ^unit.Units us, ^group.Groups gs) sint {
-    return group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT_AWAY : rules.INFANTRY_HUNT_AWAY;
+# -- the middle of the area to hunt in: this tile, or when that is too far from the unit the
+# -- closest to it that is not
+proc area_at as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, map.Cell to) map.Cell {
+    ^unit.Unit u = ptrof(us^.all[o^.selected]);
+    sint most = group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT_AWAY : rules.INFANTRY_HUNT_AWAY;
+    map.Cell best = {u^.x, u^.y};
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if unit.steps(x, y, u^.x, u^.y) <= most and apart(x, y, to) < apart(best.x, best.y, to) then best = {x, y};
+        }
+    }
+    return best;
 }
 
-# -- the middle of the area can be this tile
-proc area_fits as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) bool {
-    ^unit.Unit u = ptrof(us^.all[o^.selected]);
-    return map.inside(m, x, y) and unit.steps(x, y, u^.x, u^.y) <= area_away(o, us, gs);
-}
+# -- how far apart two tiles are, in a straight line, squared
+proc apart as (sint x, sint y, map.Cell c) sint then return (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y);
 
 # -- the order is to hunt. For the whole group
 proc hunt as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Hunt area) {
@@ -395,7 +401,10 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
     if o^.active and o^.choosing and o^.asks == BEAT { mark(o, us, gs, m, x, y, true); return; }
     if o^.active and o^.choosing and o^.asks == AREA {
-        if area_fits(o, us, gs, m, x, y) then hunt(o, us, gs, m, {{x, y}, area_size(o, us, gs)});    # -- too far: nothing happens
+        # -- on the area shown: hunt there. Outside it: no hunt after all
+        map.Cell c = area_at(o, us, gs, m, {x, y});
+        if map.inside(m, x, y) and unit.steps(x, y, c.x, c.y) <= area_size(o, us, gs) { hunt(o, us, gs, m, {c, area_size(o, us, gs)}); }
+        else { o^.choosing = false; }
         return;
     }
     if o^.active and o^.choosing {
@@ -519,7 +528,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; area_away; area_fits; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; area_at; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1812,15 +1821,14 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
     choose_area(ptrof(o));
     sint edge = 3 + rules.INFANTRY_HUNT_AWAY;
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge + 1, 8);
-    assert(o.choosing and not o.given and not us.all[0].hunts);    # -- too far: it still waits for a click
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge, 8);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge + rules.INFANTRY_HUNT + 1, 8);
+    assert(o.active and o.selected == 0 and not o.choosing and not o.given and not us.all[0].hunts);    # -- outside the area shown
+    choose_area(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge + rules.INFANTRY_HUNT, 8);    # -- on its last tile
     assert(not o.choosing and us.all[0].hunts and us.all[0].hunt.centre.x == edge and us.all[0].hunt.centre.y == 8);
     unit.become(ptrof(us.all[0]), path.Kind.TRUCK);
     edge = 3 + rules.TRUCK_HUNT_AWAY;
     choose_area(ptrof(o));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge + 1, 8);
-    assert(o.choosing);
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge, 8);
     assert(us.all[0].hunt.centre.x == edge);
 }

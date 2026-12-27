@@ -475,15 +475,10 @@ proc draw_hunts as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders
     sdl.SetRenderDrawColor(ren, 205, 90, 255, 125);
     if o^.active and o^.choosing {
         if o^.asks == order.Asks.AREA {
-            ^unit.Unit u = ptrof(us^.all[o^.selected]);
-            sdl.SetRenderDrawColor(ren, 225, 170, 255, 70);    # -- where its middle can be
-            draw_area(ren, m, {u^.x, u^.y}, order.area_away(o, us, gs), v);
-            if order.area_fits(o, us, gs, m, hover.x, hover.y) {
-                sdl.SetRenderDrawColor(ren, 205, 90, 255, 125);
-                draw_area(ren, m, hover, order.area_size(o, us, gs), v);
-                sdl.SetRenderDrawColor(ren, 120, 40, 180, 255);
-                dots(ren, round.spot(us, o^.selected), {hover.x, hover.y}, v);
-            }
+            map.Cell c = order.area_at(o, us, gs, m, hover);    # -- it stops where it would be too far
+            draw_area(ren, m, c, order.area_size(o, us, gs), v);
+            sdl.SetRenderDrawColor(ren, 120, 40, 180, 255);
+            dots(ren, round.spot(us, o^.selected), {c.x, c.y}, v);
         }
     }
     else if o^.active and us^.all[o^.selected].hunts { draw_area(ren, m, us^.all[o^.selected].hunt.centre, us^.all[o^.selected].hunt.size, v); }
