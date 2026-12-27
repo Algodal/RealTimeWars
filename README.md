@@ -42,7 +42,7 @@ to the test list in `CMakeLists.txt`.
 | Left click a red tile | choose what it attacks from there: an enemy, or the location if there is none. Again on that enemy: its location. May be left out |
 | Left click an enemy before choosing where to go | chase it: follow and attack it, round after round |
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the last tile is the one where the movement runs out |
-| Esc | undo the last choice: what to attack, where to go (each fixed tile), the selection. Closes a menu first |
+| Esc, Ctrl + Z | undo the last choice: what to attack, where to go (each fixed tile), an order to stay, the selection. Closes a menu first |
 | Backspace | cancel all of it at once: the unit loses its order and is let go |
 | Right click a unit | its menu: move, attack, hold, guard, patrol, hunt, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
 | Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
@@ -79,7 +79,7 @@ F3 opens it, F3 again plays the map from its beginning. Only debug builds have i
 |---|---|
 | 1 to 9, 0, or a click in the panel | choose what to paint; 0 removes units |
 | left button, held | paint. A tile turns red where the choice cannot go |
-| Ctrl+Z, Escape | take back the last stroke |
+| Ctrl+Z | take back the last stroke |
 | Ctrl+S | save to the file named at the bottom of the screen |
 
 The camera moves as in the game. Closing the game or pressing F5 with unsaved changes asks first. Saving

@@ -150,7 +150,6 @@ proc desk_key as (^sdl.Event e) bool {
         if k == sdl.SDLK_Z then editor.undo(ptrof(desk), ptrof(sheet));
         return true;
     }
-    if k == sdl.SDLK_ESCAPE then editor.undo(ptrof(desk), ptrof(sheet));
     if k >= sdl.SDLK_1 and k <= sdl.SDLK_9 then desk.brush = @(.trust) cast(k - sdl.SDLK_1);
     if k == sdl.SDLK_0 then desk.brush = REMOVE;
     return k != sdl.SDLK_F5 and k != sdl.SDLK_F11;
@@ -352,7 +351,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if not down or e^.key.repeat then return;
     # run if declareof(EDITOR) { if desk_key(e) then return; }
 
-    if k == sdl.SDLK_ESCAPE then undo();
+    if k == sdl.SDLK_ESCAPE or (k == sdl.SDLK_Z and (held.ctrl_l or held.ctrl_r)) then undo();
     if not game.running {
         if k == sdl.SDLK_BACKSPACE {
             popup.open = false;

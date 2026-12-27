@@ -42,7 +42,7 @@ All **Decided**.
   **(Decided)**
 - The right button always opens the menu of what is under the cursor: a unit, or a tile. **(Decided)**
 - Backspace cancels all choices of the selected unit at once. **(Decided)**
-- Esc undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
+- Esc or Ctrl+Z undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
   in the menu of any tile. **(Decided)**
 - During play, events may stop a unit or divert its path.
 
