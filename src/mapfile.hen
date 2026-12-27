@@ -1,0 +1,285 @@
+# -- Reading a map from text: its terrain and the units on it. Nothing is kept of a map
+# -- with a mistake in it. No SDL: main loads the file. README.md says what is in one.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+
+sint VERSION as 1;
+sint NAME    as 48;    # -- letters of a name that are kept, with the 0 at its end
+
+type Text as @(.ro, .nullterm) Raw<^[data]>;
+
+# -- what was read. When it went wrong: the line, and what is wrong with it
+type Sheet as struct {
+    map.Map field;
+    unit.Units units;
+    [NAME data] name;
+    sint line;
+    Text wrong;
+};
+
+# -- where the reader is
+type Reader as struct {
+    @(.ro) ^[? data] text;
+    sint at, end;                     # -- in the line: the next byte, and one past the last
+    sint next;                        # -- where the next line begins
+    [256 map.Tile] letters;           # -- which terrain a letter stands for: NONE when it was not given
+};
+
+# -- a word of the line: from, up to but not with to. Empty when there is none
+type Word as struct { sint from, to; };
+
+proc blank as (data c) bool then return c == 0c" " or c == 0c"\t" or c == 0c"\r";
+
+# -- to the next line, without the blanks at its end. False when there is none
+proc advance as (^Reader r, ^Sheet s) bool {
+    sint size = sint(countof(r^.text^));
+    if r^.next >= size then return false;
+    r^.at = r^.next;
+    r^.end = r^.next;
+    loop {
+        if r^.end >= size then break;
+        if r^.text^[r^.end] == 0c"\n" then break;
+        r^.end += 1;
+    }
+    r^.next = r^.end + 1;
+    loop {
+        if r^.end == r^.at then break;
+        if not blank(r^.text^[r^.end - 1]) then break;
+        r^.end -= 1;
+    }
+    s^.line += 1;
+    return true;
+}
+
+proc word as (^Reader r) Word {
+    loop {
+        if r^.at >= r^.end then break;
+        if not blank(r^.text^[r^.at]) then break;
+        r^.at += 1;
+    }
+    Word w = {r^.at, r^.at};
+    loop {
+        if r^.at >= r^.end then break;
+        if blank(r^.text^[r^.at]) then break;
+        r^.at += 1;
+    }
+    w.to = r^.at;
+    return w;
+}
+
+proc is_word as (^Reader r, Word w, @(.ro) ^[? data] what) bool {
+    sint size = sint(countof(what^));
+    if w.to - w.from != size then return false;
+    for 0..<size -> sint i {
+        if r^.text^[w.from + i] != what^[i] then return false;
+    }
+    return true;
+}
+
+# -- the next word as a number from 0 to 9999, or -1
+proc number as (^Reader r) sint {
+    Word w = word(r);
+    if w.from == w.to or w.to - w.from > 4 then return -1;
+    sint n = 0;
+    for w.from..<w.to -> sint i {
+        data c = r^.text^[i];
+        if c < 0c"0" or c > 0c"9" then return -1;
+        n = n * 10 + sint(c) - 48;
+    }
+    return n;
+}
+
+# -- nothing is left on the line
+proc done as (^Reader r) bool {
+    Word w = word(r);
+    return w.from == w.to;
+}
+
+proc terrain as (^Reader r, Word w) map.Tile {
+    if is_word(r, w, @(.direct) ptrof("plain"))    then return PLAIN;
+    if is_word(r, w, @(.direct) ptrof("road"))     then return ROAD;
+    if is_word(r, w, @(.direct) ptrof("forest"))   then return FOREST;
+    if is_word(r, w, @(.direct) ptrof("mountain")) then return MOUNTAIN;
+    if is_word(r, w, @(.direct) ptrof("marsh"))    then return MARSH;
+    return NONE;
+}
+
+# -- each of these reads the rest of one kind of line, and gives what is wrong, or 0
+
+proc read_name as (^Reader r, ^Sheet s) Text {
+    Word w = word(r);
+    if w.from == w.to then return @(.direct) ptrof("a name is missing after 'name'" 0);
+    sint n = 0;
+    for w.from..<r^.end -> sint i {
+        if n == NAME - 1 then break;
+        s^.name[n] = r^.text^[i];
+        n += 1;
+    }
+    s^.name[n] = 0;
+    return 0;
+}
+
+proc read_size as (^Reader r, ^Sheet s) Text {
+    if s^.field.cols > 0 then return @(.direct) ptrof("the size was given before" 0);
+    sint cols = number(r);
+    sint rows = number(r);
+    if cols < 1 or cols > map.MAX_COLS or rows < 1 or rows > map.MAX_ROWS or not done(r) then
+        return @(.direct) ptrof("a size is two numbers from 1 to 64: size <columns> <rows>" 0);
+    map.clear(ptrof(s^.field), cols, rows);
+    return 0;
+}
+
+proc read_tile as (^Reader r) Text {
+    Word w = word(r);
+    map.Tile t = terrain(r, word(r));
+    if w.to - w.from != 1 or not done(r) then return @(.direct) ptrof("a tile is one letter and its terrain: tile F forest" 0);
+    if t == map.Tile.NONE then return @(.direct) ptrof("the terrain is one of plain, road, forest, mountain, marsh" 0);
+    sint k = sint(r^.text^[w.from]);
+    if r^.letters[k] != map.Tile.NONE then return @(.direct) ptrof("this letter was given before" 0);
+    r^.letters[k] = t;
+    return 0;
+}
+
+# -- the rows of the map, one line each
+proc read_rows as (^Reader r, ^Sheet s) Text {
+    if s^.field.cols == 0 then return @(.direct) ptrof("the size has to come before the map" 0);
+    if not done(r) then return @(.direct) ptrof("the map begins on the line after 'map'" 0);
+    for 0..<s^.field.rows -> sint y {
+        if not advance(r, s) then return @(.direct) ptrof("the map has fewer rows than its size says" 0);
+        if r^.end - r^.at != s^.field.cols then return @(.direct) ptrof("this row is not as long as the size says" 0);
+        for 0..<s^.field.cols -> sint x {
+            map.Tile t = r^.letters[sint(r^.text^[r^.at + x])];
+            if t == map.Tile.NONE then return @(.direct) ptrof("this row has a letter that no 'tile' line explains" 0);
+            s^.field.tiles[y][x] = t;
+        }
+    }
+    return 0;
+}
+
+proc read_unit as (^Reader r, ^Sheet s) Text {
+    unit.Side side = BLUE;
+    Word w = word(r);
+    if is_word(r, w, @(.direct) ptrof("red")) { side = RED; }
+    else if not is_word(r, w, @(.direct) ptrof("blue")) { return @(.direct) ptrof("a unit is blue or red: unit blue infantry <column> <row>" 0); }
+    path.Kind kind = INFANTRY;
+    w = word(r);
+    if is_word(r, w, @(.direct) ptrof("truck")) { kind = TRUCK; }
+    else if not is_word(r, w, @(.direct) ptrof("infantry")) { return @(.direct) ptrof("a unit is infantry or a truck: unit blue infantry <column> <row>" 0); }
+    sint x = number(r);
+    sint y = number(r);
+    if not map.inside(ptrof(s^.field), x, y) then return @(.direct) ptrof("the unit is not on the map: columns and rows count from 0" 0);
+    if s^.units.count == unit.MAX_UNITS then return @(.direct) ptrof("there are too many units: 64 at most" 0);
+    if unit.unit_at(ptrof(s^.units), x, y) != unit.NOBODY then return @(.direct) ptrof("another unit is on this tile" 0);
+    if path.cost(ptrof(s^.field), kind, x, y) == path.CANNOT then return @(.direct) ptrof("this unit cannot be on this terrain" 0);
+    sint health = rules.HEALTH;
+    w = word(r);
+    if w.from != w.to {
+        health = is_word(r, w, @(.direct) ptrof("health")) ? number(r) : -1;
+        if health < 1 or health > rules.HEALTH or not done(r) then return @(.direct) ptrof("after its place a unit may have only: health <1 to 100>" 0);
+    }
+    ^unit.Unit u = ptrof(s^.units.all[unit.add(ptrof(s^.units), ptrof(s^.field), x, y)]);
+    unit.become(u, kind);
+    u^.side = side;
+    u^.health = health;
+    u^.shown = health;
+    return 0;
+}
+
+# -- read a whole map. False when something is wrong: then line and wrong say what
+proc read as (@(.ro) ^[? data] text, ^Sheet s) bool {
+    s^ = {};
+    Reader r;
+    r.text = text;
+    # -- some editors put these three bytes first
+    if countof(text^) >= 3 {
+        if text^[0] == 0xEF and text^[1] == 0xBB and text^[2] == 0xBF then r.next = 3;
+    }
+    bool begun = advance(ptrof(r), s);
+    if begun then begun = is_word(ptrof(r), word(ptrof(r)), @(.direct) ptrof("rtw")) and is_word(ptrof(r), word(ptrof(r)), @(.direct) ptrof("map"));
+    if not begun { s^.wrong = @(.direct) ptrof("this is not a map: the first line has to be 'rtw map 1'" 0); return false; }
+    if number(ptrof(r)) != VERSION or not done(ptrof(r)) { s^.wrong = @(.direct) ptrof("this game reads only version 1 of the map format" 0); return false; }
+    bool drawn = false;
+    loop advance(ptrof(r), s) {
+        Word w = word(ptrof(r));
+        if w.from == w.to then continue;
+        if text^[w.from] == 0c"#" then continue;    # -- a note
+        if is_word(ptrof(r), w, @(.direct) ptrof("name")) { s^.wrong = read_name(ptrof(r), s); }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("size")) { s^.wrong = read_size(ptrof(r), s); }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("tile")) { s^.wrong = read_tile(ptrof(r)); }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("map")) {
+            if drawn { s^.wrong = @(.direct) ptrof("the map was given before" 0); }
+            else { s^.wrong = read_rows(ptrof(r), s); }
+            drawn = true;
+        }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("unit")) {
+            if drawn { s^.wrong = read_unit(ptrof(r), s); }
+            else { s^.wrong = @(.direct) ptrof("the map has to come before its units" 0); }
+        }
+        else { s^.wrong = @(.direct) ptrof("a line begins with name, size, tile, map, unit or #" 0); }
+        if s^.wrong != 0 then return false;
+    }
+    if not drawn { s^.wrong = @(.direct) ptrof("the file ends without a map" 0); return false; }
+    return true;
+}
+
+# export { Text; Sheet; NAME; read; };
+
+# -- for the tests: this text is wrong on this line
+proc fails as (@(.ro) ^[? data] text, sint line) bool {
+    Sheet s;
+    return not read(text, ptrof(s)) and s.wrong != 0 and s.line == line;
+}
+
+# test "a map file gives the terrain and the units" in "mapfile" {
+    Sheet s;
+    assert(read(@(.direct) ptrof("rtw map 1\nname Forest road\nsize 5 2\n\n# a note\ntile . plain\ntile F forest\ntile # road\nmap\n..F..\n#####\nunit blue truck 0 1\nunit red infantry 2 0 health 60\n"), ptrof(s)));
+    assert(s.wrong == 0 and s.name[0] == 0c"F" and s.name[7] == 0c"r" and s.name[11] == 0);
+    assert(s.field.cols == 5 and s.field.rows == 2);
+    assert(map.tile_at(ptrof(s.field), 2, 0) == map.Tile.FOREST and map.tile_at(ptrof(s.field), 1, 0) == map.Tile.PLAIN and map.tile_at(ptrof(s.field), 4, 1) == map.Tile.ROAD);
+    assert(s.units.count == 2);
+    assert(s.units.all[0].kind == path.Kind.TRUCK and s.units.all[0].side == unit.Side.BLUE and s.units.all[0].move == rules.TRUCK_MOVE and s.units.all[0].health == rules.HEALTH);
+    assert(s.units.all[1].x == 2 and s.units.all[1].y == 0 and s.units.all[1].side == unit.Side.RED and s.units.all[1].health == 60 and s.units.all[1].shown == 60);
+}
+
+# test "line ends of Windows, a mark at the start and no line end at the end are fine" in "mapfile" {
+    Sheet s;
+    assert(read(@(.direct) ptrof("\c[0xEFBBBF]rtw map 1\r\nsize 2 1  \r\ntile . plain\r\nmap\r\n..\r\nunit blue infantry 1 0"), ptrof(s)));
+    assert(s.units.count == 1 and s.field.cols == 2 and s.name[0] == 0);
+}
+
+# test "what is no map, or of another version, is refused" in "mapfile" {
+    assert(fails(@(.direct) ptrof("hello\n"), 1));
+    assert(fails(@(.direct) ptrof("\n"), 1));
+    assert(fails(@(.direct) ptrof("rtw map 2\n"), 1));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 2\n"), 2));    # -- it ends without a map
+}
+
+# test "a size, a letter and a row that are wrong are found on their line" in "mapfile" {
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 0 4\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 65 4\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 4 x\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 99999999999 4\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 4 4\nsize 4 4\n"), 3));
+    assert(fails(@(.direct) ptrof("rtw map 1\ntile . sea\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ntile .. plain\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ntile . plain\ntile . road\n"), 3));
+    assert(fails(@(.direct) ptrof("rtw map 1\nmap\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 3 2\ntile . plain\nmap\n...\n..\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 3 2\ntile . plain\nmap\n...\n.F.\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 3 2\ntile . plain\nmap\n..."), 5));
+    assert(fails(@(.direct) ptrof("rtw map 1\nhouse 3 2\n"), 2));
+}
+
+# test "a unit that is wrong is found on its line" in "mapfile" {
+    assert(fails(@(.direct) ptrof("rtw map 1\nunit blue infantry 0 0\n"), 2));    # -- no map yet
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit green infantry 0 0\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red plane 0 0\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 2 0\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 1\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red truck 0 0\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 health 101\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 fuel 3\n"), 6));
+    assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0\nunit blue infantry 0 0\n"), 7));
+}
