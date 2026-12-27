@@ -1,0 +1,275 @@
+# -- The map editor: painting terrain, placing units, undo. It changes a map as it is
+# -- set up, never one that is being played. Rules only, no SDL. Only in debug builds.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./mapfile" as mapfile;
+
+# -- what the left button puts on a tile
+type Brush as enum { PLAIN, ROAD, FOREST, MOUNTAIN, MARSH, BLUE_INFANTRY, BLUE_TRUCK, RED_INFANTRY, RED_TRUCK, REMOVE };
+sint BRUSHES as 10;
+sint KEPT    as 8192;    # -- changed tiles that can be taken back; older ones are forgotten
+
+# -- all there is on a tile
+type Spot as struct {
+    map.Tile tile;
+    bool manned;
+    unit.Side side;
+    path.Kind kind;
+    sint health;
+};
+
+type Change as struct { sint x, y, stroke; Spot before; };
+
+type Editor as struct {
+    Brush brush;
+    bool held;               # -- the button is down
+    bool painting;           # -- and has changed a tile since
+    map.Cell last;           # -- the tile painted last
+    sint stroke;             # -- how many strokes were made and not taken back
+    sint saved;              # -- how many there were when the file was written; -1: that is gone
+    [KEPT Change] changes;   # -- a ring: the oldest one is at first
+    sint first, count;
+};
+
+proc unsaved as (^Editor e) bool then return e^.stroke != e^.saved;
+
+proc spot_at as (^mapfile.Sheet s, sint x, sint y) Spot {
+    Spot p = {map.tile_at(ptrof(s^.field), x, y)};
+    sint u = unit.unit_at(ptrof(s^.units), x, y);
+    if u == unit.NOBODY then return p;
+    p.manned = true;
+    p.side = s^.units.all[u].side;
+    p.kind = s^.units.all[u].kind;
+    p.health = s^.units.all[u].health;
+    return p;
+}
+
+proc same as (Spot a, Spot b) bool {
+    if a.tile != b.tile or a.manned != b.manned then return false;
+    return not a.manned or (a.side == b.side and a.kind == b.kind and a.health == b.health);
+}
+
+# -- make the tile exactly this
+proc put as (^mapfile.Sheet s, sint x, sint y, Spot p) {
+    s^.field.tiles[y][x] = p.tile;
+    sint old = unit.unit_at(ptrof(s^.units), x, y);
+    if old != unit.NOBODY {
+        for old..<s^.units.count - 1 -> sint i { s^.units.all[i] = s^.units.all[i + 1]; }
+        s^.units.count -= 1;
+    }
+    if not p.manned then return;
+    sint n = unit.add(ptrof(s^.units), ptrof(s^.field), x, y);
+    if n == unit.NOBODY then return;
+    unit.become(ptrof(s^.units.all[n]), p.kind);
+    s^.units.all[n].side = p.side;
+    s^.units.all[n].health = p.health;
+    s^.units.all[n].shown = p.health;
+}
+
+# -- what the tile would be after this brush. A unit that cannot be on the new terrain goes
+proc after as (^mapfile.Sheet s, Brush b, sint x, sint y) Spot {
+    Spot p = spot_at(s, x, y);
+    if b == Brush.REMOVE { p.manned = false; return p; }
+    if sint(b) < sint(Brush.BLUE_INFANTRY) {
+        [5 map.Tile] tiles = {PLAIN, ROAD, FOREST, MOUNTAIN, MARSH};
+        p.tile = tiles[sint(b)];
+        if p.manned and rules_out(p) then p.manned = false;
+        return p;
+    }
+    p.manned = true;
+    p.side = b == Brush.BLUE_INFANTRY or b == Brush.BLUE_TRUCK ? unit.Side.BLUE : unit.Side.RED;
+    p.kind = b == Brush.BLUE_TRUCK or b == Brush.RED_TRUCK ? path.Kind.TRUCK : path.Kind.INFANTRY;
+    p.health = rules.HEALTH;
+    return p;
+}
+
+# -- its unit cannot be on its terrain
+proc rules_out as (Spot p) bool {
+    rules.Ground g = rules.ground[sint(p.tile)];
+    return (p.kind == path.Kind.TRUCK ? g.truck : g.infantry) == rules.NO;
+}
+
+# -- the brush can be used on this tile
+proc fits as (^mapfile.Sheet s, Brush b, sint x, sint y) bool {
+    if not map.inside(ptrof(s^.field), x, y) then return false;
+    Spot p = after(s, b, x, y);
+    if not p.manned then return true;
+    return not rules_out(p) and (s^.units.count < unit.MAX_UNITS or unit.unit_at(ptrof(s^.units), x, y) != unit.NOBODY);
+}
+
+proc paint as (^Editor e, ^mapfile.Sheet s, sint x, sint y) {
+    e^.last = {x, y};
+    if not fits(s, e^.brush, x, y) then return;
+    Spot old = spot_at(s, x, y);
+    Spot new = after(s, e^.brush, x, y);
+    if same(old, new) then return;
+    # -- the first tile that changes begins the stroke
+    if e^.count == 0 or newest(e)^.stroke != e^.stroke or not e^.painting {
+        if e^.saved > e^.stroke then e^.saved = -1;    # -- what was saved had been taken back
+        e^.stroke += 1;
+        e^.painting = true;
+    }
+    if e^.count == KEPT { e^.first = e^.first == KEPT - 1 ? 0 : e^.first + 1; e^.count -= 1; }
+    e^.count += 1;
+    newest(e)^ = {x, y, e^.stroke, old};
+    put(s, x, y, new);
+}
+
+proc newest as (^Editor e) ^Change {
+    sint at = e^.first + e^.count - 1;
+    return ptrof(e^.changes[at >= KEPT ? at - KEPT : at]);
+}
+
+# -- the button goes down on a tile
+proc press as (^Editor e, ^mapfile.Sheet s, sint x, sint y) {
+    release(e);
+    e^.held = true;
+    paint(e, s, x, y);
+}
+
+# -- the cursor goes to another tile: paint every tile on the way, or a fast hand leaves gaps
+proc drag as (^Editor e, ^mapfile.Sheet s, sint x, sint y) {
+    if not e^.held then return;
+    loop e^.last.x != x or e^.last.y != y {
+        sint dx = x - e^.last.x;
+        sint dy = y - e^.last.y;
+        bool across = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy);
+        sint nx = e^.last.x + (across ? (dx < 0 ? -1 : 1) : 0);
+        sint ny = e^.last.y + (across ? 0 : (dy < 0 ? -1 : 1));
+        paint(e, s, nx, ny);
+    }
+}
+
+proc release as (^Editor e) { e^.held = false; e^.painting = false; }
+
+# -- take back the last stroke
+proc undo as (^Editor e, ^mapfile.Sheet s) {
+    release(e);
+    if e^.count == 0 then return;
+    sint last = newest(e)^.stroke;
+    loop e^.count > 0 {
+        Change c = newest(e)^;
+        if c.stroke != last then break;
+        put(s, c.x, c.y, c.before);
+        e^.count -= 1;
+    }
+    e^.stroke -= 1;
+}
+
+# -- another map is there, as it is in its file. The brush stays
+proc fresh as (^Editor e) {
+    release(e);
+    e^.stroke = 0;
+    e^.saved = 0;
+    e^.first = 0;
+    e^.count = 0;
+}
+
+# export { Brush; BRUSHES; Editor; unsaved; fits; press; drag; release; undo; fresh; };
+
+# -- for the tests: a blank map
+proc blank_sheet as (^mapfile.Sheet s, sint cols, sint rows) {
+    s^ = {};
+    map.clear(ptrof(s^.field), cols, rows);
+}
+
+# test "a stroke paints every tile it passes, and undo takes it back whole" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = FOREST;
+    press(ptrof(e), ptrof(s), 1, 1);
+    drag(ptrof(e), ptrof(s), 6, 1);    # -- a fast hand
+    release(ptrof(e));
+    for 1..<7 -> sint x { assert(map.tile_at(ptrof(s.field), x, 1) == map.Tile.FOREST); }
+    e.brush = ROAD;
+    press(ptrof(e), ptrof(s), 3, 1);
+    release(ptrof(e));
+    drag(ptrof(e), ptrof(s), 9, 1);    # -- the button is up
+    assert(map.tile_at(ptrof(s.field), 3, 1) == map.Tile.ROAD and map.tile_at(ptrof(s.field), 9, 1) == map.Tile.PLAIN);
+    undo(ptrof(e), ptrof(s));
+    assert(map.tile_at(ptrof(s.field), 3, 1) == map.Tile.FOREST);
+    undo(ptrof(e), ptrof(s));
+    for 1..<7 -> sint x { assert(map.tile_at(ptrof(s.field), x, 1) == map.Tile.PLAIN); }
+    undo(ptrof(e), ptrof(s));
+    assert(not unsaved(ptrof(e)));
+}
+
+# test "units are placed, replaced and removed, and undo brings them back" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = BLUE_INFANTRY;
+    press(ptrof(e), ptrof(s), 2, 2);
+    press(ptrof(e), ptrof(s), 3, 2);
+    e.brush = RED_TRUCK;
+    press(ptrof(e), ptrof(s), 2, 2);
+    sint u = unit.unit_at(ptrof(s.units), 2, 2);
+    assert(s.units.count == 2 and s.units.all[u].side == unit.Side.RED and s.units.all[u].kind == path.Kind.TRUCK and s.units.all[u].move == rules.TRUCK_MOVE);
+    s.units.all[u].health = 40;
+    e.brush = REMOVE;
+    press(ptrof(e), ptrof(s), 2, 2);
+    press(ptrof(e), ptrof(s), 7, 7);    # -- nobody is there: no stroke
+    assert(s.units.count == 1 and unit.unit_at(ptrof(s.units), 2, 2) == unit.NOBODY and unit.unit_at(ptrof(s.units), 3, 2) == 0);
+    undo(ptrof(e), ptrof(s));
+    u = unit.unit_at(ptrof(s.units), 2, 2);
+    assert(s.units.count == 2 and s.units.all[u].health == 40 and s.units.all[u].side == unit.Side.RED);
+}
+
+# test "a unit is never on terrain it cannot enter" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = BLUE_TRUCK;
+    press(ptrof(e), ptrof(s), 2, 2);
+    e.brush = MOUNTAIN;
+    press(ptrof(e), ptrof(s), 2, 2);
+    press(ptrof(e), ptrof(s), 3, 2);
+    assert(s.units.count == 0 and map.tile_at(ptrof(s.field), 2, 2) == map.Tile.MOUNTAIN);
+    assert(not fits(ptrof(s), BLUE_TRUCK, 3, 2) and fits(ptrof(s), BLUE_INFANTRY, 3, 2) and not fits(ptrof(s), ROAD, 12, 2));
+    e.brush = BLUE_TRUCK;
+    press(ptrof(e), ptrof(s), 3, 2);
+    assert(s.units.count == 0);
+    undo(ptrof(e), ptrof(s));
+    undo(ptrof(e), ptrof(s));
+    assert(s.units.count == 1 and map.tile_at(ptrof(s.field), 2, 2) == map.Tile.PLAIN);
+}
+
+# test "it knows whether the file is up to date" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = FOREST;
+    press(ptrof(e), ptrof(s), 2, 2);
+    assert(unsaved(ptrof(e)));
+    e.saved = e.stroke;
+    assert(not unsaved(ptrof(e)));
+    undo(ptrof(e), ptrof(s));
+    assert(unsaved(ptrof(e)));
+    press(ptrof(e), ptrof(s), 5, 5);    # -- as many strokes as when it was saved, but another map
+    assert(unsaved(ptrof(e)));
+    undo(ptrof(e), ptrof(s));
+    assert(unsaved(ptrof(e)));
+}
+
+# test "the oldest changes are forgotten, the others can still be taken back" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 64, 64);
+    Editor e;
+    [3 Brush] brushes = {FOREST, ROAD, MARSH};
+    for 0..<3 -> sint k {    # -- 3 x 4096 tiles
+        e.brush = brushes[k];
+        press(ptrof(e), ptrof(s), 0, 0);
+        for 0..<64 -> sint y { drag(ptrof(e), ptrof(s), y - y / 2 * 2 == 0 ? 63 : 0, y); if y < 63 then drag(ptrof(e), ptrof(s), y - y / 2 * 2 == 0 ? 63 : 0, y + 1); }
+        release(ptrof(e));
+    }
+    assert(e.count == KEPT);
+    undo(ptrof(e), ptrof(s));
+    assert(map.tile_at(ptrof(s.field), 0, 0) == map.Tile.ROAD and map.tile_at(ptrof(s.field), 63, 40) == map.Tile.ROAD);
+    undo(ptrof(e), ptrof(s));
+    assert(map.tile_at(ptrof(s.field), 0, 0) == map.Tile.FOREST);
+    undo(ptrof(e), ptrof(s));
+    assert(map.tile_at(ptrof(s.field), 0, 0) == map.Tile.FOREST and unsaved(ptrof(e)));
+}

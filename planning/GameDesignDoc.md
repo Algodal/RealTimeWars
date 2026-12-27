@@ -42,7 +42,7 @@ All **Decided**.
   **(Decided)**
 - The right button always opens the menu of what is under the cursor: a unit, or a tile. **(Decided)**
 - Backspace cancels all choices of the selected unit at once. **(Decided)**
-- Esc undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
+- Esc or Ctrl+Z undoes the last choice: the attack, the move, each fixed tile, the selection. It never quits; Quit is
   in the menu of any tile. **(Decided)**
 - During play, events may stop a unit or divert its path.
 
@@ -452,7 +452,7 @@ The game loop comes first, as small as possible.
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
-| 14 | Saved maps (done), then the developer map editor, then debug mode | |
+| 14 | Saved maps (done), developer map editor (painting, units, undo, saving; to test), then map size and new maps, then debug mode | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |

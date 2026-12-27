@@ -1,0 +1,119 @@
+# -- What the map editor shows: the map as it is set up, and the panel of brushes. Only
+# -- in debug builds.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./map" as map;
+# import module "./view" as view;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./mapfile" as mapfile;
+# import module "./editor" as editor;
+# import module "./draw" as draw;
+
+r032 LEFT   as 24.0;     # -- where the panel is
+r032 TOP    as 24.0;
+r032 WIDTH  as 330.0;
+r032 SIDE   as 378.0;    # -- the panel and some room: the map begins here
+r032 HEIGHT as 54.0;     # -- of one brush
+r032 HEAD   as 64.0;     # -- of the title above them
+r032 FOOT   as 176.0;    # -- of the help below them
+
+proc in_panel as (r032 px, r032 py) bool {
+    return px >= LEFT and px < LEFT + WIDTH and py >= TOP and py < TOP + HEAD + HEIGHT * editor.BRUSHES + FOOT;
+}
+
+# -- the brush at this place of the screen, or -1
+proc brush_at as (r032 px, r032 py) sint {
+    if not in_panel(px, py) or py < TOP + HEAD then return -1;
+    for 0..<editor.BRUSHES -> sint i {
+        if py < TOP + HEAD + HEIGHT * (i + 1) then return i;
+    }
+    return -1;
+}
+
+proc colour as (unit.Side side) sdl.FColor {
+    if side == unit.Side.RED then return {0.80, 0.20, 0.18, 1.0};
+    return {0.22, 0.45, 0.9, 1.0};
+}
+
+proc show_map as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, view.View v, map.Cell hover, bool off_panel) {
+    draw.draw_map(ren, ptrof(s^.field), v, {-1, -1});
+    for 0..<s^.units.count -> sint i {
+        ^unit.Unit u = ptrof(s^.units.all[i]);
+        r032 x = view.left_of(v, u^.x) + v.tile * 0.5;
+        r032 y = view.top_of(v, u^.y) + v.tile * 0.5;
+        draw.shape(ren, u^.kind, x, y, v.tile * 0.34, colour(u^.side));
+        draw.draw_strength(ren, x, y, v.tile, u^.health);
+    }
+    if not off_panel or not map.inside(ptrof(s^.field), hover.x, hover.y) then return;
+    # -- the tile the brush is on: red when it cannot be used there
+    sdl.SetRenderDrawColor(ren, 255, 255, 200, 110);
+    if not editor.fits(s, e^.brush, hover.x, hover.y) then sdl.SetRenderDrawColor(ren, 235, 40, 30, 150);
+    sdl.FRect t = {view.left_of(v, hover.x), view.top_of(v, hover.y), v.tile, v.tile};
+    sdl.RenderFillRect(ren, ptrof(t));
+}
+
+proc show_panel as (^sdl.Renderer ren, ^editor.Editor e, r032 mx, r032 my) {
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
+    sdl.FRect back = {LEFT, TOP, WIDTH, HEAD + HEIGHT * editor.BRUSHES + FOOT};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    draw.text(ren, LEFT + 16.0, TOP + 20.0, 3.0, @(.direct) ptrof("Map editor" 0));
+    sint under = brush_at(mx, my);
+    for 0..<editor.BRUSHES -> sint i {
+        r032 y = TOP + HEAD + HEIGHT * i;
+        bool chosen = i == sint(e^.brush);
+        if chosen or i == under {
+            sdl.SetRenderDrawColor(ren, 50, 60, 75, 255);
+            if chosen then sdl.SetRenderDrawColor(ren, 50, 110, 190, 255);
+            sdl.FRect bar = {LEFT, y, WIDTH, HEIGHT};
+            sdl.RenderFillRect(ren, ptrof(bar));
+        }
+        # -- a picture of what it paints, its name, its key
+        r032 px = LEFT + 16.0;
+        r032 py = y + 7.0;
+        if i < 5 {
+            [5 map.Tile] tiles = {PLAIN, ROAD, FOREST, MOUNTAIN, MARSH};
+            draw.draw_tile(ren, tiles[i], px, py, 40.0);
+        }
+        else if i < 9 {
+            draw.shape(ren, i == 6 or i == 8 ? path.Kind.TRUCK : path.Kind.INFANTRY, px + 20.0, py + 20.0, 17.0, colour(i < 7 ? unit.Side.BLUE : unit.Side.RED));
+        }
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        r032 tx = LEFT + 72.0;
+        r032 ty = y + 19.0;
+        if i == 0 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Plains" 0));
+        if i == 1 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Road" 0));
+        if i == 2 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Forest" 0));
+        if i == 3 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Mountain" 0));
+        if i == 4 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Marsh" 0));
+        if i == 5 or i == 7 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Infantry" 0));
+        if i == 6 or i == 8 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Truck" 0));
+        if i == 9 then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Remove unit" 0));
+        sdl.SetRenderScale(ren, 2.0, 2.0);
+        sdl.RenderDebugTextFormat(ren, (LEFT + WIDTH - 32.0) / 2.0, ty / 2.0, @(.direct) ptrof("%d" 0), i == 9 ? 0 : i + 1);
+        sdl.SetRenderScale(ren, 1.0, 1.0);
+    }
+    r032 y = TOP + HEAD + HEIGHT * editor.BRUSHES + 16.0;
+    sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
+    draw.text(ren, LEFT + 16.0, y,         2.0, @(.direct) ptrof("Undo      Ctrl+Z" 0));
+    draw.text(ren, LEFT + 16.0, y + 30.0,  2.0, @(.direct) ptrof("Save      Ctrl+S" 0));
+    draw.text(ren, LEFT + 16.0, y + 60.0,  2.0, @(.direct) ptrof("Play it       F3" 0));
+    if editor.unsaved(e) {
+        sdl.SetRenderDrawColor(ren, 245, 205, 50, 255);
+        draw.text(ren, LEFT + 16.0, y + 110.0, 2.0, @(.direct) ptrof("Not saved" 0));
+    } else {
+        sdl.SetRenderDrawColor(ren, 110, 215, 120, 255);
+        draw.text(ren, LEFT + 16.0, y + 110.0, 2.0, @(.direct) ptrof("Saved" 0));
+    }
+}
+
+# -- the file that is saved to, at the bottom of the screen
+proc show_file as (^sdl.Renderer ren, mapfile.Text file, r032 bottom) {
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
+    sdl.FRect back = {LEFT, bottom - 46.0, sdl.strlen(file) * 16.0 + 32.0, 34.0};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
+    draw.text(ren, LEFT + 16.0, bottom - 37.0, 2.0, file);
+}
+
+# export { SIDE; in_panel; brush_at; show_map; show_panel; show_file; };

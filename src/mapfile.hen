@@ -1,4 +1,4 @@
-# -- Reading a map from text: its terrain and the units on it. Nothing is kept of a map
+# -- Reading and writing a map as text: its terrain and the units on it. Nothing is kept of a map
 # -- with a mistake in it. No SDL: main loads the file. README.md says what is in one.
 # import module "./rules" as rules;
 # import module "./map" as map;
@@ -6,7 +6,9 @@
 # import module "./unit" as unit;
 
 sint VERSION as 1;
-sint NAME    as 48;    # -- letters of a name that are kept, with the 0 at its end
+sint NAME    as 48;    # -- letters of a name, with the 0 at its end
+sint NOTES   as 4096;  # -- letters of all notes
+sint MOST    as 16384; # -- letters of a file that is written: every map fits
 
 type Text as @(.ro, .nullterm) Raw<^[data]>;
 
@@ -15,6 +17,8 @@ type Sheet as struct {
     map.Map field;
     unit.Units units;
     [NAME data] name;
+    [NOTES data] notes;    # -- its lines that begin with #, to write them back
+    sint noted;            # -- letters of them
     sint line;
     Text wrong;
 };
@@ -111,13 +115,17 @@ proc terrain as (^Reader r, Word w) map.Tile {
 proc read_name as (^Reader r, ^Sheet s) Text {
     Word w = word(r);
     if w.from == w.to then return @(.direct) ptrof("a name is missing after 'name'" 0);
-    sint n = 0;
-    for w.from..<r^.end -> sint i {
-        if n == NAME - 1 then break;
-        s^.name[n] = r^.text^[i];
-        n += 1;
-    }
-    s^.name[n] = 0;
+    if r^.end - w.from >= NAME then return @(.direct) ptrof("a name has 47 letters at most" 0);
+    for w.from..<r^.end -> sint i { s^.name[i - w.from] = r^.text^[i]; }
+    s^.name[r^.end - w.from] = 0;
+    return 0;
+}
+
+proc read_note as (^Reader r, ^Sheet s, sint from) Text {
+    if s^.noted + r^.end - from + 1 > NOTES then return @(.direct) ptrof("the notes are too long: 4096 letters in all at most" 0);
+    for from..<r^.end -> sint i { s^.notes[s^.noted + i - from] = r^.text^[i]; }
+    s^.noted += r^.end - from + 1;
+    s^.notes[s^.noted - 1] = 0c"\n";
     return 0;
 }
 
@@ -204,8 +212,8 @@ proc read as (@(.ro) ^[? data] text, ^Sheet s) bool {
     loop advance(ptrof(r), s) {
         Word w = word(ptrof(r));
         if w.from == w.to then continue;
-        if text^[w.from] == 0c"#" then continue;    # -- a note
-        if is_word(ptrof(r), w, @(.direct) ptrof("name")) { s^.wrong = read_name(ptrof(r), s); }
+        if text^[w.from] == 0c"#" { s^.wrong = read_note(ptrof(r), s, w.from); }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("name")) { s^.wrong = read_name(ptrof(r), s); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("size")) { s^.wrong = read_size(ptrof(r), s); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("tile")) { s^.wrong = read_tile(ptrof(r)); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("map")) {
@@ -224,7 +232,62 @@ proc read as (@(.ro) ^[? data] text, ^Sheet s) bool {
     return true;
 }
 
-# export { Text; Sheet; NAME; read; };
+# -- the text of a file being written
+type Page as struct { [MOST data] text; sint size; };
+
+proc put as (^Page p, @(.ro) ^[? data] what) {
+    for 0..<sint(countof(what^)) -> sint i { p^.text[p^.size + i] = what^[i]; }
+    p^.size += sint(countof(what^));
+}
+
+proc put_letter as (^Page p, data c) { p^.text[p^.size] = c; p^.size += 1; }
+
+# -- a number from 0 to 9999, after a blank
+proc put_number as (^Page p, sint n) {
+    put_letter(p, 0c" ");
+    sint part = 1000;
+    loop part > 1 {
+        if n >= part then put_letter(p, cast<data>(48 + n / part - n / part / 10 * 10));
+        part = part / 10;
+    }
+    put_letter(p, cast<data>(48 + n - n / 10 * 10));
+}
+
+# -- the whole map as text. The notes come first, together
+proc write as (^Sheet s, ^Page p) {
+    p^.size = 0;
+    put(p, @(.direct) ptrof("rtw map 1\n"));
+    for 0..<s^.noted -> sint i { put_letter(p, s^.notes[i]); }
+    if s^.name[0] != 0 {
+        put(p, @(.direct) ptrof("name "));
+        for 0..<NAME -> sint i {
+            if s^.name[i] == 0 then break;
+            put_letter(p, s^.name[i]);
+        }
+        put(p, @(.direct) ptrof("\n"));
+    }
+    put(p, @(.direct) ptrof("size"));
+    put_number(p, s^.field.cols);
+    put_number(p, s^.field.rows);
+    put(p, @(.direct) ptrof("\n\ntile . plain\ntile = road\ntile F forest\ntile M mountain\ntile ~ marsh\n\nmap\n"));
+    [6 data] letters = {0c"?", 0c".", 0c"=", 0c"F", 0c"M", 0c"~"};    # -- in the order of map.Tile
+    for 0..<s^.field.rows -> sint y {
+        for 0..<s^.field.cols -> sint x { put_letter(p, letters[sint(s^.field.tiles[y][x])]); }
+        put(p, @(.direct) ptrof("\n"));
+    }
+    put(p, @(.direct) ptrof("\n"));
+    for 0..<s^.units.count -> sint i {
+        ^unit.Unit u = ptrof(s^.units.all[i]);
+        if u^.side == unit.Side.RED { put(p, @(.direct) ptrof("unit red  ")); } else { put(p, @(.direct) ptrof("unit blue ")); }
+        if u^.kind == path.Kind.TRUCK { put(p, @(.direct) ptrof("truck   ")); } else { put(p, @(.direct) ptrof("infantry")); }
+        put_number(p, u^.x);
+        put_number(p, u^.y);
+        if u^.health != rules.HEALTH { put(p, @(.direct) ptrof(" health")); put_number(p, u^.health); }
+        put(p, @(.direct) ptrof("\n"));
+    }
+}
+
+# export { Text; Sheet; NAME; Page; read; write; };
 
 # -- for the tests: this text is wrong on this line
 proc fails as (@(.ro) ^[? data] text, sint line) bool {
@@ -282,4 +345,35 @@ proc fails as (@(.ro) ^[? data] text, sint line) bool {
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 health 101\n"), 6));
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 fuel 3\n"), 6));
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0\nunit blue infantry 0 0\n"), 7));
+}
+
+# test "a map that is written and read again is the same" in "mapfile" {
+    Sheet s;
+    assert(read(@(.direct) ptrof("rtw map 1\nname Forest road\n# a note\nsize 12 2\ntile a plain\ntile b forest\ntile c road\ntile d mountain\ntile e marsh\nmap\nabcdeabcdeaa\naaaaaaaaaaaa\n# another\nunit blue truck 11 1\nunit red infantry 3 0 health 7\n"), ptrof(s)));
+    Page p;
+    write(ptrof(s), ptrof(p));
+    @(.ro) ^[p.size data] text = @(.trust) cast(ptrof(p.text));
+    Sheet t;
+    assert(read(text, ptrof(t)));
+    assert(t.field.cols == 12 and t.field.rows == 2 and t.units.count == 2 and t.noted == s.noted and t.name[7] == 0c"r");
+    for 0..<t.noted -> sint i { assert(t.notes[i] == s.notes[i]); }
+    for 0..<2 -> sint y {
+        for 0..<12 -> sint x { assert(map.tile_at(ptrof(s.field), x, y) == map.tile_at(ptrof(t.field), x, y)); }
+    }
+    for 0..<2 -> sint i {
+        assert(s.units.all[i].x == t.units.all[i].x and s.units.all[i].y == t.units.all[i].y and s.units.all[i].side == t.units.all[i].side);
+        assert(s.units.all[i].kind == t.units.all[i].kind and s.units.all[i].health == t.units.all[i].health);
+    }
+}
+
+# test "the largest map fits in a file" in "mapfile" {
+    Sheet s;
+    map.clear(ptrof(s.field), map.MAX_COLS, map.MAX_ROWS);
+    for 0..<unit.MAX_UNITS -> sint i { s.units.all[unit.add(ptrof(s.units), ptrof(s.field), i, 63)].health = 99; }
+    for 0..<NOTES -> sint i { s.notes[i] = 0c"#"; }
+    s.noted = NOTES;
+    for 0..<NAME - 1 -> sint i { s.name[i] = 0c"n"; }
+    Page p;
+    write(ptrof(s), ptrof(p));
+    assert(s.units.count == 64 and p.size > 8000 and p.size <= MOST);
 }

@@ -514,7 +514,11 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
         return;
     }
     if o^.choosing { o^.choosing = false; return; }
-    if o^.pins == 0 { o^.active = false; return; }
+    if o^.pins == 0 {
+        # -- an order to stay, given before the unit was picked again, goes first
+        if us^.all[o^.selected].ordered { clear(us, gs, o^.selected); } else { o^.active = false; }
+        return;
+    }
     if o^.given and us^.all[o^.selected].goal != unit.Goal.NONE {
         for 0..<o^.plan.count -> sint i { us^.all[o^.plan.who[i]].goal = unit.Goal.NONE; }
         return;
@@ -1831,4 +1835,24 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     choose_area(ptrof(o));
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), edge + 1, 8);
     assert(us.all[0].hunt.centre.x == edge);
+}
+
+# test "an order to stay can be undone after the unit is picked again" in "order" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    Orders o;
+    for 0..<3 { click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5); }    # -- select, stay, select again
+    assert(o.active and has_order(ptrof(us), 0));
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not has_order(ptrof(us), 0));
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(not o.active);
+    # -- the same for one that was told to hold
+    hold(ptrof(us), ptrof(gs), 0);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 7, 5);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not has_order(ptrof(us), 0));
 }
