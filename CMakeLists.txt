@@ -43,7 +43,7 @@ hen_game(rtw
 
 # --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
 enable_testing()
-foreach(m rules map view path unit sight order round meet group guard aim fire chase cover retreat menu)
+foreach(m rules map view path unit sight order round meet group guard patrol aim fire chase cover retreat menu)
     # every test is one of its own here, so that they run side by side
     set(file "${CMAKE_SOURCE_DIR}/src/${m}.hen")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")

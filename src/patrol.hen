@@ -1,0 +1,224 @@
+# -- Patrolling: walking a beat there and back, round after round. In a group the leader
+# -- walks it and the others stay close to it. Rules only, no SDL.
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./group" as group;
+# import module "./chase" as chase;
+
+# -- on to the next tile of the beat; at either end it turns round
+proc step as (^unit.Beat b) {
+    if b^.aim == 0 then b^.home = false;
+    if b^.aim == b^.way.count - 1 then b^.home = true;
+    b^.aim += b^.home ? -1 : 1;
+}
+
+# -- pass the tile the unit is on, and those it cannot enter
+proc look_ahead as (^unit.Beat b, ^map.Map m, path.Kind kind, sint x, sint y) {
+    for 0..<2 * b^.way.count {
+        map.Cell c = b^.way.cells[b^.aim];
+        if (c.x != x or c.y != y) and path.cost(m, kind, c.x, c.y) != path.CANNOT then return;
+        step(b);
+    }
+}
+
+# -- the unit that walks the beat for this one: its leader, or itself
+proc head as (^unit.Units us, ^group.Groups gs, sint u) sint {
+    sint g = group.group_of(gs, u);
+    if g == group.NONE then return u;
+    sint first = gs^.all[g].members[0];
+    return us^.all[first].patrols and us^.all[first].health > 0 ? first : u;
+}
+
+# -- it has no movement left for any tile next to it
+proc stuck as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) bool {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Reach r;
+    path.explore(ptrof(r), m, group.travels(gs, us, u), me^.x, me^.y, me^.left);
+    return path.nowhere(ptrof(r));
+}
+
+# -- the unit cannot end on x, y: another is there or is going there. Those that follow it
+# -- get out of its way, if they still can
+proc blocked as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint x, sint y) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if i == u or it^.gone then continue;
+        bool here = it^.x == x and it^.y == y;
+        if it^.patrols and head(us, gs, i) == u {
+            if here and stuck(us, gs, m, i) then return true;
+            continue;
+        }
+        map.Cell end = path.last(ptrof(it^.route));
+        if here or (end.x == x and end.y == y) then return true;
+    }
+    return false;
+}
+
+# -- the way to the free tile closest to a place, with the movement it has left. beside:
+# -- not onto the place itself
+proc near as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell to, bool beside) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Kind kind = group.travels(gs, us, u);
+    path.Reach now;    # -- where it can go
+    path.Reach far;    # -- how far every tile is from the place
+    path.explore(ptrof(now), m, kind, me^.x, me^.y, me^.left);
+    path.explore(ptrof(far), m, kind, to.x, to.y, path.CANNOT - 1);
+    map.Cell best = {me^.x, me^.y};
+    sint least = path.CANNOT * 2;
+    if not chase.used(us, me^.x, me^.y, u) and not (beside and me^.x == to.x and me^.y == to.y) then least = far.spent[me^.y][me^.x];
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.can_reach(ptrof(now), x, y) or chase.used(us, x, y, u) then continue;
+            if beside and x == to.x and y == to.y then continue;
+            sint d = far.spent[y][x];
+            if d > least or (d == least and now.spent[y][x] >= now.spent[best.y][best.x]) then continue;
+            least = d;
+            best = {x, y};
+        }
+    }
+    return path.shortest(ptrof(now), m, best.x, best.y);
+}
+
+# -- along the beat from where the unit is, as far as its movement goes. Pushed off it, it
+# -- first goes back to it
+proc walk as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Path p = path.start(me^.x, me^.y);
+    path.Kind kind = group.travels(gs, us, u);
+    look_ahead(ptrof(me^.beat), m, kind, me^.x, me^.y);
+    if me^.left <= 0 then return p;
+    unit.Beat b = me^.beat;
+    sint left = me^.left;
+    map.Cell c = b.way.cells[b.aim];
+    if unit.steps(me^.x, me^.y, c.x, c.y) != 1 {
+        path.Reach r;
+        path.explore(ptrof(r), m, kind, me^.x, me^.y, left);
+        if not path.can_reach(ptrof(r), c.x, c.y) then return near(us, gs, m, u, c, false);
+        p = path.shortest(ptrof(r), m, c.x, c.y);
+        left -= r.spent[c.y][c.x];
+        step(ptrof(b));
+    }
+    loop p.count <= path.MAX_STEPS {
+        map.Cell from = path.last(ptrof(p));
+        c = b.way.cells[b.aim];
+        sint cost = path.cost(m, kind, c.x, c.y);
+        if cost > left or unit.steps(from.x, from.y, c.x, c.y) != 1 then break;
+        p.cells[p.count] = c;
+        p.count += 1;
+        left -= cost;
+        step(ptrof(b));
+    }
+    loop p.count > 1 and blocked(us, gs, m, u, path.last(ptrof(p)).x, path.last(ptrof(p)).y) { p.count -= 1; }
+    return p;
+}
+
+# -- the route from where the unit is now. Others move too, so ask again on every tile
+proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Path stay = path.start(me^.x, me^.y);
+    if not me^.patrols or me^.left <= 0 then return stay;
+    sint first = head(us, gs, u);
+    if first != u {
+        ^unit.Unit lead = ptrof(us^.all[first]);
+        path.Path its = lead^.route;
+        if lead^.along == 0.0 and not lead^.breaks then its = walk(us, gs, m, first);
+        me^.beat = lead^.beat;    # -- to go on with it if the leader is lost
+        return near(us, gs, m, u, path.last(ptrof(its)), true);
+    }
+    path.Path p = walk(us, gs, m, u);
+    if p.count > 1 then return p;
+    if blocked(us, gs, m, u, me^.x, me^.y) then return chase.aside(us, gs, m, u);
+    if me^.left < me^.move then return p;
+    # -- a whole round and no way on: turn round
+    me^.beat.home = not me^.beat.home;
+    step(ptrof(me^.beat));
+    return walk(us, gs, m, u);
+}
+
+# export { way; };
+
+# -- for the tests: unit u walks along y, from ax to bx
+proc send as (^unit.Unit u, sint ax, sint bx, sint y) {
+    u^.patrols = true;
+    u^.beat = {};
+    for ax..<bx + 1 -> sint x { u^.beat.way.cells[x - ax] = {x, y}; }
+    u^.beat.way.count = bx - ax + 1;
+}
+
+# test "it goes along its beat as far as its movement goes" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    send(ptrof(us.all[0]), 2, 8, 5);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 4 and path.last(ptrof(p)).x == 5);
+    us.all[0].left = 0;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1);
+}
+
+# test "at the end it turns round, in the same round" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 7, 5);
+    send(ptrof(us.all[0]), 2, 8, 5);
+    us.all[0].beat.aim = 6;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 4 and p.cells[1].x == 8 and path.last(ptrof(p)).x == 6);
+    us.all[0].x = 3;
+    us.all[0].route = path.start(3, 5);
+    us.all[0].beat.home = true;
+    us.all[0].beat.aim = 0;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 4 and p.cells[1].x == 2 and path.last(ptrof(p)).x == 4);
+}
+
+# test "it does not stop where another unit stands" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    send(ptrof(us.all[0]), 2, 8, 5);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 4);
+    # -- past it with more movement
+    us.all[0].left = 4;
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 6);
+}
+
+# test "pushed off its beat it goes back to it" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 4, 6);
+    send(ptrof(us.all[0]), 2, 8, 5);
+    us.all[0].beat.aim = 3;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 6 and path.last(ptrof(p)).y == 5);
+    us.all[0].y = 9;    # -- too far for one round
+    us.all[0].route = path.start(4, 9);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 4 and us.all[0].beat.aim == 3);
+}
+
+# test "with no way on it turns round" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    for 6..<9 -> sint x { unit.add(ptrof(us), ptrof(m), x, 5); }
+    send(ptrof(us.all[0]), 2, 12, 5);
+    us.all[0].beat.aim = 4;
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(us.all[0].beat.home and path.last(ptrof(p)).x == 2);
+}

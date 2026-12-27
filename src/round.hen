@@ -9,6 +9,7 @@
 # import module "./chase" as chase;
 # import module "./group" as group;
 # import module "./guard" as guard;
+# import module "./patrol" as patrol;
 # import module "./meet" as meet;
 # import module "./cover" as cover;
 # import module "./retreat" as retreat;
@@ -30,7 +31,7 @@ proc begin as (^Round r, ^unit.Units us) {
         us^.all[i].left = us^.all[i].move;
         us^.all[i].attacked = false;
         us^.all[i].stopped = false;
-        us^.all[i].ordered = false;    # -- for one round. A chase or a guard goes on
+        us^.all[i].ordered = false;    # -- for one round. A chase, a guard or a patrol goes on
         us^.all[i].sent = us^.all[i].route.count > 1;
         us^.all[i].told = us^.all[i].goal != unit.Goal.NONE;
         us^.all[i].covering = false;
@@ -103,8 +104,8 @@ proc move_all as (^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) bool {
 }
 
 # -- on a tile, before the next step: a unit that is losing stops, and gets away once
-# -- the shot has landed; a chase or a
-# -- guard looks again, and a chase gives up a target that has hidden
+# -- the shot has landed; a chase, a
+# -- guard or a patrol looks again, and a chase gives up a target that has hidden
 proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     ^unit.Unit u = ptrof(us^.all[i]);
     if u^.breaks and u^.landing > 0.0 { u^.route = path.start(u^.x, u^.y); return; }
@@ -127,6 +128,7 @@ proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
         return;
     }
     if u^.guards { u^.route = guard.way(us, gs, m, i); return; }
+    if u^.patrols then u^.route = patrol.way(us, gs, m, i);
 }
 
 # -- shots fly for a moment: only when they land is the health on the screen less, and
@@ -145,6 +147,7 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
         u^.goal = unit.Goal.NONE;
         u^.chase = unit.NOBODY;
         u^.guards = false;
+        u^.patrols = false;
         group.leave(gs, i);
         group.forget(gs, i);
         # -- far from everything, so that it is never near, seen or in the way
@@ -1754,4 +1757,103 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running and us.all[0].says == unit.Says.RETREATS);
     assert(us.all[0].answer == 1 and us.all[0].target == unit.NOBODY and us.all[1].health == 70);
+}
+
+# -- for the tests: unit u patrols along y, from ax to bx
+proc patrols as (^unit.Unit u, sint ax, sint bx, sint y) {
+    u^.patrols = true;
+    u^.beat = {};
+    for ax..<bx + 1 -> sint x { u^.beat.way.cells[x - ax] = {x, y}; }
+    u^.beat.way.count = bx - ax + 1;
+}
+
+# test "a patrol walks there and back, its movement in every round" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    patrols(ptrof(us.all[0]), 2, 7, 5);
+    [5 sint] at = {5, 6, 3, 4, 7};    # -- 5 tiles there and 5 back, 3 a round
+    Round r;
+    for 0..<5 -> sint n {
+        begin(ptrof(r), ptrof(us));
+        for 0..<200 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+        assert(not r.running and us.all[0].x == at[n] and us.all[0].y == 5 and us.all[0].patrols and us.all[0].left == 0);
+    }
+}
+
+# test "a group on patrol stays together and walks the whole way" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 6, 4, 1, 3, FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 1, 5);
+    unit.add(ptrof(us), ptrof(m), 2, 4);
+    unit.become(ptrof(us.all[3]), path.Kind.TRUCK);
+    group.create(ptrof(gs), 1);    # -- the leader is not the first in the list
+    group.join(ptrof(gs), ptrof(us), 0, 0);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    group.join(ptrof(gs), ptrof(us), 0, 3);
+    for 0..<4 -> sint i { patrols(ptrof(us.all[i]), 2, 12, 5); }
+    Round r;
+    bool far = false;
+    bool back = false;
+    for 0..<24 {
+        begin(ptrof(r), ptrof(us));
+        for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+        assert(not r.running);
+        group.settle(ptrof(gs), ptrof(us));
+        assert(gs.all[0].count == 4);
+        for 0..<4 -> sint i {
+            assert(us.all[i].patrols and us.all[i].left >= 0);
+            for 0..<i -> sint k { assert(unit.apart(ptrof(us), i, k) > 0); }
+        }
+        if us.all[1].x >= 11 then far = true;
+        if far and us.all[1].x <= 3 then back = true;
+    }
+    assert(far and back);
+}
+
+# test "a patrol attacks once a round under its command, and does not chase" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 12);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 2, 5);
+    unit.add(ptrof(us), ptrof(m), 4, 7);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].fire = unit.Fire.ON_SIGHT;
+    patrols(ptrof(us.all[0]), 2, 11, 5);
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<400 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not r.running and us.all[1].health == rules.HEALTH - rules.machine_gun.damage);
+    assert(us.all[0].x == 5 and us.all[0].y == 5 and us.all[0].patrols);
+}
+
+# test "falling back ends a patrol, fighting to the end does not" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 12);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 7);    # -- two tiles from its way
+    us.all[1].side = unit.Side.RED;
+    us.all[1].fire = unit.Fire.ON_SIGHT;
+    us.all[0].health = rules.LOSING + 20;
+    unit.Units again = us;
+    patrols(ptrof(us.all[0]), 6, 12, 5);
+    Round r;
+    begin(ptrof(r), ptrof(us));
+    for 0..<500 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
+    assert(not us.all[0].patrols and us.all[0].health > 0);
+    again.all[0].losing = unit.Losing.FIGHT;
+    patrols(ptrof(again.all[0]), 6, 12, 5);
+    begin(ptrof(r), ptrof(again));
+    for 0..<500 { advance(ptrof(r), ptrof(again), ptrof(gs), ptrof(m), 0.01); }
+    assert(again.all[0].patrols and again.all[0].health > 0);
 }

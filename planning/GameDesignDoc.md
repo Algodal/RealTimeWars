@@ -83,7 +83,7 @@ no split into passive and active commands. **(Decided)**
 | Move | follows the drawn path | on arrival, then Hold | built |
 | Chase | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost, then Hold | built |
-| Patrol | walks a route back and forth | when cancelled | planned |
+| Patrol | walks a route back and forth | when told otherwise, or it falls back | built |
 | Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
 
 How moving works:
@@ -117,7 +117,7 @@ How Tab works **(To test)**:
   or changes an order. A group counts as one. **(Decided)**
 - The map moves when that unit is not on the screen.
 - A green tick marks every unit that has its order. To stay is an order too, and so is Hold. Chase and
-  Guard last over the rounds; all others end with the round.
+  Guard and Patrol last over the rounds; all others end with the round.
 
 Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
 cover several tiles. **(Later)**
@@ -138,6 +138,22 @@ How Guard works **(Decided)**:
   enemy, but still not further than 2 tiles from what it guards. It attacks whatever its shooting
   command.
 - Losing and falling back ends it. When what it guards is destroyed, it says so and holds.
+
+How Patrol works **(To test)**:
+- Select a unit, press P, and click one point or more. The route starts where the unit stands. Click the
+  last point again to finish; with no tiles left it finishes by itself.
+- The whole route has 12 tiles for infantry and 24 for a truck, and its points share them. A truck in a
+  group with infantry has 12. Tiles are counted, not movement, and the
+  number left is shown at the cursor. **(Decided)**
+- The route follows the cursor exactly. Shift and click fixes a bend without making a point.
+  **(Decided)**
+- Esc takes back a point or bend, Backspace everything.
+- It walks there and back, round after round, with its normal movement. It can turn round within a round.
+- It attacks what its shooting command allows, one attack a round, and does not chase.
+- Pushed off its route, it goes back to it and on in the same direction.
+- In a group the leader walks the route and the others stay next to it, at the pace of the group. If the
+  leader is lost, the next one goes on.
+- A new order or falling back ends it.
 
 ### When do I shoot?
 
@@ -220,7 +236,7 @@ First numbers, to tune by playing:
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
-| Patrol route | up to 12 tiles |
+| Patrol route | up to 12 tiles, a truck 24, shared by all its points |
 | Hunt area | 5 tiles around the chosen point |
 
 ### Terrain, cover and hiding
