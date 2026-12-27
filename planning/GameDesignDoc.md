@@ -155,7 +155,7 @@ How Patrol works **(To test)**:
   leader is lost, the next one goes on.
 - A new order or falling back ends it.
 
-How Hunt works **(To test)**:
+How Hunt works **(Decided)**:
 - Select a unit, press U, and click the middle of the area. It covers 5 tiles around it.
 - It goes for the closest enemy it sees in the area and attacks it, whatever its shooting command.
 - With none in sight it searches: everybody on open ground is seen, so it looks into every forest and marsh
@@ -448,7 +448,7 @@ The game loop comes first, as small as possible.
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
-| 13 | Guard, then Patrol, then Hunt | |
+| 13 | Guard, then Patrol, then Hunt | done |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
