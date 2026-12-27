@@ -136,11 +136,11 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     sint now = danger(us, m, u, me^.x, me^.y);
     map.Cell best = {me^.x, me^.y};
     sint most_worth = -1;    # -- on another unit's tile, any other is better
-    if not chase.used(us, me^.x, me^.y, u) then most_worth = fights ? cover.points(m, me^.x, me^.y) : refuge(us, m, u, me^.x, me^.y, now);
+    if not chase.used(us, m, me^.x, me^.y, u) then most_worth = fights ? cover.points(m, me^.x, me^.y) : refuge(us, m, u, me^.x, me^.y, now);
     sint most_wide = fights ? 0 : gap(us, m, u, me^.x, me^.y);
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if unit.steps(x, y, me^.x, me^.y) > most or not path.can_reach(ptrof(r), x, y) or chase.used(us, x, y, u) then continue;
+            if unit.steps(x, y, me^.x, me^.y) > most or not path.can_reach(ptrof(r), x, y) or chase.used(us, m, x, y, u) then continue;
             sint far = danger(us, m, u, x, y);
             if far < now then continue;
             sint worth = refuge(us, m, u, x, y, far);

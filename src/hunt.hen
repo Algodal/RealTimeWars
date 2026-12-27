@@ -30,6 +30,27 @@ proc prey as (^unit.Units us, ^map.Map m, sint u) sint {
     return best;
 }
 
+# -- remember where the enemy it is after was seen last. One that is seen outside the area did
+# -- not hide but leave
+proc note as (^unit.Units us, ^map.Map m, sint u) {
+    ^unit.Hunt h = ptrof(us^.all[u].hunt);
+    sint foe = prey(us, m, u);
+    if foe != unit.NOBODY {
+        h^.prey = foe;
+        h^.trail = true;
+        h^.last = {us^.all[foe].x, us^.all[foe].y};
+        return;
+    }
+    if h^.trail and (us^.all[h^.prey].health <= 0 or sight.sees(us, m, us^.all[u].side, h^.prey)) then h^.trail = false;
+}
+
+# -- the same for all that hunt
+proc remember as (^unit.Units us, ^map.Map m) {
+    for 0..<us^.count -> sint i {
+        if us^.all[i].hunts and us^.all[i].health > 0 then note(us, m, i);
+    }
+}
+
 # -- remember the ground that u, which hunts with first, can see into from here
 proc look as (^unit.Units us, sint first, sint u) {
     ^unit.Hunt h = ptrof(us^.all[first].hunt);
@@ -62,7 +83,7 @@ proc next_place as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, bool w
             for -around..<around + 1 -> sint dy {
                 for -around..<around + 1 -> sint dx {
                     if unit.steps(dx, dy, 0, 0) > around or not map.inside(m, x + dx, y + dy) then continue;
-                    if far.spent[y + dy][x + dx] >= least or chase.used(us, x + dx, y + dy, u) then continue;
+                    if far.spent[y + dy][x + dx] >= least or chase.used(us, m, x + dx, y + dy, u) then continue;
                     least = far.spent[y + dy][x + dx];
                     best = {true, {x + dx, y + dy}};
                 }
@@ -72,17 +93,30 @@ proc next_place as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, bool w
     return best;
 }
 
-# -- with nobody in sight: look where nobody has looked yet; when all has been looked into,
+# -- everything has to be looked into again, but for what it and its group see from here
+proc look_again as (^unit.Units us, ^group.Groups gs, sint u) {
+    us^.all[u].hunt.seen = {};
+    for 0..<us^.count -> sint i {
+        if (i == u or group.together(gs, i, u)) and us^.all[i].health > 0 then look(us, u, i);
+    }
+}
+
+# -- with nobody in sight: go to where an enemy was seen last; from there, or with none, look where nobody has looked yet; when all has been looked into,
 # -- start again; with nothing to look into, wait in the area, hidden if it can
 proc search as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
     if me^.left <= 0 then return path.start(me^.x, me^.y);
+    ^unit.Hunt h = ptrof(me^.hunt);
+    if h^.trail {
+        path.Path to_last = path.start(me^.x, me^.y);
+        if me^.x != h^.last.x or me^.y != h^.last.y then to_last = patrol.near(us, gs, m, u, h^.last, false, true);
+        if to_last.count > 1 or (me^.left < me^.move and (me^.x != h^.last.x or me^.y != h^.last.y)) then return to_last;
+        h^.trail = false;    # -- it is there, or cannot get nearer
+        look_again(us, gs, u);
+    }
     Aim to = next_place(us, gs, m, u, false);
     if not to.any {
-        me^.hunt.seen = {};
-        for 0..<us^.count -> sint i {
-            if (i == u or group.together(gs, i, u)) and us^.all[i].health > 0 then look(us, u, i);
-        }
+        look_again(us, gs, u);
         to = next_place(us, gs, m, u, false);
     }
     if not to.any then to = next_place(us, gs, m, u, true);
@@ -99,6 +133,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     if not me^.hunts then return stay;
     sint first = patrol.head(us, gs, u);
     look(us, first, u);
+    note(us, m, first);
     if me^.left <= 0 then return stay;
     ^unit.Unit lead = ptrof(us^.all[first]);
     sint foe = prey(us, m, first);
@@ -112,7 +147,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     return patrol.near(us, gs, m, u, path.last(ptrof(its)), true, true);
 }
 
-# export { wants; way; };
+# export { wants; way; remember; };
 
 # -- for the tests: unit u hunts around x, y
 proc send as (^unit.Unit u, sint x, sint y, sint size) {

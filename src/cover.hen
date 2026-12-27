@@ -51,7 +51,7 @@ proc best as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) map.Cell {
         sint y = me^.y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
         if path.cost(m, group.travels(gs, us, u), x, y) > me^.left or points(m, x, y) <= points(m, found.x, found.y) then continue;
         if unit.steps(x, y, me^.post.x, me^.post.y) > rules.COVER_STEP then continue;
-        if nearer(us, m, u, x, y) or chase.used(us, x, y, u) or breaks(us, gs, u, x, y) then continue;
+        if nearer(us, m, u, x, y) or chase.used(us, m, x, y, u) or breaks(us, gs, u, x, y) then continue;
         found = {x, y};
     }
     return found;

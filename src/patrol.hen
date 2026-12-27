@@ -66,10 +66,10 @@ proc near as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell to,
     path.explore(ptrof(far), m, kind, to.x, to.y, path.CANNOT - 1);
     map.Cell best = {me^.x, me^.y};
     sint least = path.CANNOT * 2;
-    if not chase.used(us, me^.x, me^.y, u) and not (beside and me^.x == to.x and me^.y == to.y) then least = far.spent[me^.y][me^.x];
+    if not chase.used(us, m, me^.x, me^.y, u) and not (beside and me^.x == to.x and me^.y == to.y) then least = far.spent[me^.y][me^.x];
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(now), x, y) or chase.used(us, x, y, u) then continue;
+            if not path.can_reach(ptrof(now), x, y) or chase.used(us, m, x, y, u) then continue;
             if beside and x == to.x and y == to.y then continue;
             sint d = far.spent[y][x];
             if d > least then continue;

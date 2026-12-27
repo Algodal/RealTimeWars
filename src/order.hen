@@ -257,6 +257,23 @@ proc area_size as (^Orders o, ^unit.Units us, ^group.Groups gs) sint {
     return group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT : rules.INFANTRY_HUNT;
 }
 
+# -- the middle of the area to hunt in: this tile, or when that is too far from the unit the
+# -- closest to it that is not
+proc area_at as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, map.Cell to) map.Cell {
+    ^unit.Unit u = ptrof(us^.all[o^.selected]);
+    sint most = group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT_AWAY : rules.INFANTRY_HUNT_AWAY;
+    map.Cell best = {u^.x, u^.y};
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if unit.steps(x, y, u^.x, u^.y) <= most and apart(x, y, to) < apart(best.x, best.y, to) then best = {x, y};
+        }
+    }
+    return best;
+}
+
+# -- how far apart two tiles are, in a straight line, squared
+proc apart as (sint x, sint y, map.Cell c) sint then return (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y);
+
 # -- the order is to hunt. For the whole group
 proc hunt as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Hunt area) {
     give_lasting(o, us, gs, m);
@@ -384,7 +401,7 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
     if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
     if o^.active and o^.choosing and o^.asks == BEAT { mark(o, us, gs, m, x, y, true); return; }
     if o^.active and o^.choosing and o^.asks == AREA {
-        if map.inside(m, x, y) then hunt(o, us, gs, m, {{x, y}, area_size(o, us, gs)});
+        if map.inside(m, x, y) then hunt(o, us, gs, m, {area_at(o, us, gs, m, {x, y}), area_size(o, us, gs)});
         return;
     }
     if o^.active and o^.choosing {
@@ -508,7 +525,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; area_at; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1759,7 +1776,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(not o.choosing);
     click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
     choose_area(ptrof(o));
-    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 12, 8);    # -- an enemy may stand there
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 12, 8);    # -- 9 tiles away. An enemy may stand there
     assert(o.given and not o.choosing);
     for 0..<2 -> sint i {
         assert(us.all[i].hunts and has_order(ptrof(us), i) and us.all[i].hunt.centre.x == 12 and us.all[i].hunt.size == rules.INFANTRY_HUNT);
@@ -1789,4 +1806,23 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(us.all[0].hunts);
     undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     assert(o.active and not us.all[0].hunts);
+}
+
+# test "the area to hunt in is only so far away, further for a truck" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 40, 16);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
+    choose_area(ptrof(o));
+    map.Cell c = area_at(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), {7, 6});
+    assert(c.x == 7 and c.y == 6);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 38, 8);
+    assert(us.all[0].hunts and us.all[0].hunt.centre.x == 3 + rules.INFANTRY_HUNT_AWAY and us.all[0].hunt.centre.y == 8);
+    unit.become(ptrof(us.all[0]), path.Kind.TRUCK);
+    choose_area(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 38, 8);
+    assert(us.all[0].hunt.centre.x == 3 + rules.TRUCK_HUNT_AWAY);
 }

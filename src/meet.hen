@@ -64,7 +64,7 @@ proc detour as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe) 
         map.Cell to = {me^.x, me^.y};
         for 0..<m^.rows -> sint y {
             for 0..<m^.cols -> sint x {
-                if not path.can_reach(ptrof(r), x, y) or chase.used(us, x, y, u) then continue;
+                if not path.can_reach(ptrof(r), x, y) or chase.used(us, m, x, y, u) then continue;
                 if far.spent[y][x] > least then continue;
                 if far.spent[y][x] == least and (path.last(ptrof(best)).x != to.x or path.last(ptrof(best)).y != to.y or r.spent[y][x] >= r.spent[to.y][to.x]) then continue;
                 least = far.spent[y][x];
@@ -95,7 +95,7 @@ proc give_way as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
         path.Path on = u^.route;
         if short[i] { u^.route = path.start(u^.x, u^.y); } else { u^.route = detour(us, gs, m, i, against[i]); }
         if u^.route.count > 1 then continue;
-        if chase.used(us, u^.x, u^.y, i) {
+        if chase.used(us, m, u^.x, u^.y, i) {
             u^.route = chase.aside(us, gs, m, i);
             # -- it cannot stop here and has no movement to step aside: it walks on past
             if u^.route.count < 2 and not short[i] { u^.route = on; continue; }

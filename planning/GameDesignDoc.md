@@ -161,6 +161,9 @@ How Hunt works **(To test)**:
 - With none in sight it searches: everybody on open ground is seen, so it looks into every forest and marsh
   of the area, the nearest first, from the tile beside it. When all are done it starts again.
 - With nothing to search it waits in the area, in a hiding place if there is one.
+- When the enemy it is after hides, it goes to where it was last seen, and searches on from there.
+- The middle of the area is at most 9 tiles from the unit, 15 for a truck. The area follows the cursor and
+  stops there.
 - It does not follow an enemy out of the area. That is Chase.
 - Of two ways as short it takes the one through forest or marsh. It makes no detour to hide.
 - A group hunts as one: the leader searches, the others stay next to it, and all attack what it finds.
@@ -271,7 +274,9 @@ First numbers, to tune by playing:
 - A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
   away. What one unit sees, its whole side sees. **(Decided)**
 - What is not seen cannot be targeted or shot. **(Decided)**
-- Shooting, also shooting back, gives a unit away for that round and the next. **(Decided)**
+- Shooting, also shooting back, gives a unit away for that round and the next, or until it moves: one that
+  goes to other ground it can hide in is hidden again. **(To test)**
+- Units do not avoid a tile because a hidden enemy is on it: they cannot know.
 - When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
   ends with a message and the unit holds. **(Decided)**
 - An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops

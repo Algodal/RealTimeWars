@@ -39,7 +39,7 @@ proc say as (^unit.Unit u, unit.Says what) {
 
 # -- all of it at once. Nobody chases or guards a unit that is
 # -- destroyed
-proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
+proc hurt as (^unit.Units us, ^map.Map m, ^[unit.MAX_UNITS sint] harms) {
     for 0..<us^.count -> sint i {
         if harms^[i] == 0 then continue;
         ^unit.Unit u = ptrof(us^.all[i]);
@@ -53,10 +53,10 @@ proc hurt as (^unit.Units us, ^[unit.MAX_UNITS sint] harms) {
                 us^.all[k].goal = unit.Goal.NONE;
                 if us^.all[k].health > 0 then say(ptrof(us^.all[k]), LOST);
             }
-            if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, k); }
+            if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, m, k); }
             if not us^.all[k].guards or us^.all[k].ward != i then continue;
             us^.all[k].guards = false;
-            chase.halt(us, k);
+            chase.halt(us, m, k);
             say(ptrof(us^.all[k]), LOST);
         }
     }
@@ -81,7 +81,7 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
         first[i] = ambushes(us, m, i);
         if first[i] then harms[u^.target] += aim.harm(us, m, i, u^.target);
     }
-    hurt(us, ptrof(harms));
+    hurt(us, m, ptrof(harms));
     # -- one destroyed by an ambush does not shoot, and nobody else shoots at it
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
@@ -112,7 +112,7 @@ proc shoot as (^unit.Units us, ^group.Groups gs, ^map.Map m) bool {
         harms[t^.answer] += aim.answer(us, m, i, t^.answer);
         if t^.target == unit.NOBODY then say(t, ANSWERS);
     }
-    hurt(us, ptrof(harms));
+    hurt(us, m, ptrof(harms));
     return any;
 }
 
@@ -558,7 +558,7 @@ proc waste as (^unit.Units us) bool {
     us.all[0].prey = 1;
     [unit.MAX_UNITS sint] harms;
     harms[1] = rules.HEALTH;
-    hurt(ptrof(us), ptrof(harms));
+    hurt(ptrof(us), ptrof(m), ptrof(harms));
     assert(us.all[0].goal == unit.Goal.NONE and us.all[0].says == unit.Says.LOST);
 }
 

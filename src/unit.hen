@@ -36,6 +36,9 @@ type Hunt as struct {
     map.Cell centre;
     sint size;
     [HUNT_MOST * 2 + 1 [HUNT_MOST * 2 + 1 bool]] seen;
+    sint prey;        # -- the enemy it saw last in the area, as long as it has a trail
+    bool trail;       # -- that enemy hid: go to where it was seen last
+    map.Cell last;    # -- where that was
 };
 
 type Unit as struct {
