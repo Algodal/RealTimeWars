@@ -101,9 +101,10 @@ proc do_item as (menu.Item it, sint u) {
     }
     if it.act == menu.Action.LEAD then group.lead(ptrof(groups), u);
     bool other = not orders.active or orders.selected != u;
-    if it.act == menu.Action.GUARD or it.act == menu.Action.PATROL or it.act == menu.Action.ATTACK {
+    if it.act == menu.Action.GUARD or it.act == menu.Action.PATROL or it.act == menu.Action.HUNT or it.act == menu.Action.ATTACK {
         if other then order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
         if it.act == menu.Action.GUARD { order.choose_ward(ptrof(orders)); }
+        else if it.act == menu.Action.HUNT { order.choose_area(ptrof(orders)); }
         else if it.act == menu.Action.PATROL { order.choose_beat(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field)); }
         else { order.stand(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field)); }
         return;
@@ -247,6 +248,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_H then shortcut(HOLD);
         if k == sdl.SDLK_T then shortcut(GUARD);
         if k == sdl.SDLK_P then shortcut(PATROL);
+        if k == sdl.SDLK_U then shortcut(HUNT);
         if k == sdl.SDLK_1 then choose(RETURN);
         if k == sdl.SDLK_2 then choose(ON_SIGHT);
         if k == sdl.SDLK_3 then choose_losing(FALL_BACK);

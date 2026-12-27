@@ -119,9 +119,15 @@ proc nowhere as (^Reach r) bool {
     return true;
 }
 
-# -- the cheapest route to a tile the unit can reach: walk back from it, always
-# -- to the cheapest neighbour, then turn the list around
-proc shortest as (^Reach r, ^map.Map m, sint x, sint y) Path {
+# -- units can hide on this tile
+proc hides as (^map.Map m, sint x, sint y) bool then return rules.ground[sint(map.tile_at(m, x, y))].hides == 1;
+
+# -- the cheapest route to a tile the unit can reach
+proc shortest as (^Reach r, ^map.Map m, sint x, sint y) Path then return trace(r, m, x, y, false);
+
+# -- walk back from the tile, always to the cheapest neighbour, then turn the list around.
+# -- hidden: of neighbours as cheap, to one where units can hide
+proc trace as (^Reach r, ^map.Map m, sint x, sint y, bool hidden) Path {
     assert(can_reach(r, x, y), "no route to a tile out of reach");
     Path back = start(x, y);
     loop r^.spent[last(ptrof(back)).y][last(ptrof(back)).x] > 0 {
@@ -131,7 +137,8 @@ proc shortest as (^Reach r, ^map.Map m, sint x, sint y) Path {
             sint nx = here.x + (k == 0 ? 1 : 0) - (k == 1 ? 1 : 0);
             sint ny = here.y + (k == 2 ? 1 : 0) - (k == 3 ? 1 : 0);
             if not map.inside(m, nx, ny) then continue;
-            if r^.spent[ny][nx] < r^.spent[next.y][next.x] then next = {nx, ny};
+            sint more = r^.spent[ny][nx] - r^.spent[next.y][next.x];
+            if more < 0 or (hidden and more == 0 and hides(m, nx, ny) and not hides(m, next.x, next.y)) then next = {nx, ny};
         }
         back.cells[back.count] = next;
         back.count += 1;
@@ -171,7 +178,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, Kind k, sint move, sint x, sint y
     }
 }
 
-# export { Kind; in_tiles; nowhere; CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
+# export { Kind; in_tiles; nowhere; CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; trace; hides; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;

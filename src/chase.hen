@@ -26,13 +26,19 @@ proc enough as (^unit.Units us, sint u, bool seen, sint away) bool {
 # -- that brings it closest. The target may move, so ask again on every tile
 proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
-    path.Kind kind = group.travels(gs, us, u);
     path.Path stay = path.start(me^.x, me^.y);
     if me^.chase == unit.NOBODY or me^.left <= 0 then return stay;
     map.Cell foe = me^.seen;    # -- hidden: go to where it was seen last
     bool seen = sight.sees(us, m, me^.side, me^.chase);
     if seen then foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
-    if enough(us, u, seen, unit.steps(me^.x, me^.y, foe.x, foe.y)) and not used(us, me^.x, me^.y, u) then return stay;
+    return go_for(us, gs, m, u, foe, seen);
+}
+
+# -- the same for an enemy that is on this tile, or was seen there last
+proc go_for as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell foe, bool seen) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Kind kind = group.travels(gs, us, u);
+    if enough(us, u, seen, unit.steps(me^.x, me^.y, foe.x, foe.y)) and not used(us, me^.x, me^.y, u) then return path.start(me^.x, me^.y);
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
@@ -91,7 +97,7 @@ proc aside as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     return path.shortest(ptrof(r), m, best.x, best.y);
 }
 
-# export { halt; way; used; lost; aside; };
+# export { halt; way; go_for; used; lost; aside; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;

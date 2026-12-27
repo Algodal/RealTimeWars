@@ -50,6 +50,10 @@ sint GUARD_SEES as 4;         # -- an enemy this near is attacked
 sint INFANTRY_PATROL as 12;
 sint TRUCK_PATROL    as 24;
 
+# -- hunting: how far from the middle of the area it goes, in tiles: 8 at most
+sint INFANTRY_HUNT as 5;
+sint TRUCK_HUNT    as 5;
+
 # -- hiding
 sint SEEN_FROM  as 1;         # -- a hidden unit is seen from this many tiles away
 sint GIVEN_AWAY as 1;         # -- rounds a unit that has shot stays visible after that round
@@ -63,7 +67,7 @@ sint GROUP_APART as 2;        # -- tiles between a member and the next
 
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; INFANTRY_HUNT; TRUCK_HUNT; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }
@@ -71,4 +75,8 @@ r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
 # test "a patrol fits in a route" in "rules" {
     assert(INFANTRY_PATROL > 0 and INFANTRY_PATROL <= 32 and TRUCK_PATROL > 0 and TRUCK_PATROL <= 32);
+}
+
+# test "an area to hunt in fits what a unit remembers" in "rules" {
+    assert(INFANTRY_HUNT >= 1 and INFANTRY_HUNT <= 8 and TRUCK_HUNT >= 1 and TRUCK_HUNT <= 8);
 }

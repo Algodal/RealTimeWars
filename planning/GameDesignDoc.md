@@ -84,7 +84,7 @@ no split into passive and active commands. **(Decided)**
 | Chase | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost, then Hold | built |
 | Patrol | walks a route back and forth | when told otherwise, or it falls back | built |
-| Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
+| Hunt | searches an area for enemies and attacks them, hidden if it can | when told otherwise, or it falls back | built |
 
 How moving works:
 - Units pass through friends, and through enemies that cross their way or stand on it. **(Decided)**
@@ -117,7 +117,7 @@ How Tab works **(To test)**:
   or changes an order. A group counts as one. **(Decided)**
 - The map moves when that unit is not on the screen.
 - A green tick marks every unit that has its order. To stay is an order too, and so is Hold. Chase and
-  Guard and Patrol last over the rounds; all others end with the round.
+  Guard, Patrol and Hunt last over the rounds; all others end with the round.
 
 Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
 cover several tiles. **(Later)**
@@ -154,6 +154,18 @@ How Patrol works **(To test)**:
 - In a group the leader walks the route and the others stay next to it, at the pace of the group. If the
   leader is lost, the next one goes on.
 - A new order or falling back ends it.
+
+How Hunt works **(To test)**:
+- Select a unit, press U, and click the middle of the area. It covers 5 tiles around it.
+- It goes for the closest enemy it sees in the area and attacks it, whatever its shooting command.
+- With none in sight it searches: everybody on open ground is seen, so it looks into every forest and marsh
+  of the area, the nearest first, from the tile beside it. When all are done it starts again.
+- With nothing to search it waits in the area, in a hiding place if there is one.
+- It does not follow an enemy out of the area. That is Chase.
+- Of two ways as short it takes the one through forest or marsh. It makes no detour to hide.
+- A group hunts as one: the leader searches, the others stay next to it, and all attack what it finds.
+- A new order or falling back ends it.
+- Hunters nearby that gather before they attack: left out until this is tried. **(Later)**
 
 ### When do I shoot?
 
@@ -237,7 +249,7 @@ First numbers, to tune by playing:
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
 | Patrol route | up to 12 tiles, a truck 24, shared by all its points |
-| Hunt area | 5 tiles around the chosen point |
+| Hunt area | 5 tiles around the chosen point, set for each kind of unit |
 
 ### Terrain, cover and hiding
 

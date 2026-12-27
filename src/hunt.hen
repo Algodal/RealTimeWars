@@ -1,0 +1,193 @@
+# -- Hunting: clearing an area of enemies. It goes after those it sees there, and searches
+# -- the ground where others could hide. Rules only, no SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+# import module "./chase" as chase;
+# import module "./patrol" as patrol;
+
+# -- x, y is in the area the unit hunts in
+proc covers as (^unit.Units us, sint u, sint x, sint y) bool {
+    ^unit.Hunt h = ptrof(us^.all[u].hunt);
+    return us^.all[u].hunts and unit.steps(x, y, h^.centre.x, h^.centre.y) <= h^.size;
+}
+
+# -- the unit is after this enemy
+proc wants as (^unit.Units us, sint u, sint foe) bool then return covers(us, u, us^.all[foe].x, us^.all[foe].y);
+
+# -- the closest enemy it sees in its area, or NOBODY
+proc prey as (^unit.Units us, ^map.Map m, sint u) sint {
+    sint best = unit.NOBODY;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.health <= 0 or it^.side == us^.all[u].side or not wants(us, u, i) then continue;
+        if not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if best == unit.NOBODY or unit.apart(us, u, i) < unit.apart(us, u, best) then best = i;
+    }
+    return best;
+}
+
+# -- remember the ground that u, which hunts with first, can see into from here
+proc look as (^unit.Units us, sint first, sint u) {
+    ^unit.Hunt h = ptrof(us^.all[first].hunt);
+    ^unit.Unit it = ptrof(us^.all[u]);
+    for -rules.SEEN_FROM..<rules.SEEN_FROM + 1 -> sint dy {
+        for -rules.SEEN_FROM..<rules.SEEN_FROM + 1 -> sint dx {
+            if unit.steps(dx, dy, 0, 0) > rules.SEEN_FROM or not covers(us, first, it^.x + dx, it^.y + dy) then continue;
+            h^.seen[it^.y + dy - h^.centre.y + unit.HUNT_MOST][it^.x + dx - h^.centre.x + unit.HUNT_MOST] = true;
+        }
+    }
+}
+
+# -- a tile to go to, if there is one
+type Aim as struct { bool any; map.Cell cell; };
+
+# -- the closest free tile to look from into ground nobody has looked into yet, or, when
+# -- waiting, the closest free tile to hide on
+proc next_place as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, bool waiting) Aim {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    ^unit.Hunt h = ptrof(me^.hunt);
+    path.Reach far;    # -- over the whole map: it may take several rounds
+    path.explore(ptrof(far), m, group.travels(gs, us, u), me^.x, me^.y, path.CANNOT - 1);
+    Aim best;
+    sint least = path.CANNOT;
+    sint around = waiting ? 0 : rules.SEEN_FROM;
+    for h^.centre.y - h^.size..<h^.centre.y + h^.size + 1 -> sint y {
+        for h^.centre.x - h^.size..<h^.centre.x + h^.size + 1 -> sint x {
+            if not map.inside(m, x, y) or not covers(us, u, x, y) or not path.hides(m, x, y) then continue;
+            if not waiting and h^.seen[y - h^.centre.y + unit.HUNT_MOST][x - h^.centre.x + unit.HUNT_MOST] then continue;
+            for -around..<around + 1 -> sint dy {
+                for -around..<around + 1 -> sint dx {
+                    if unit.steps(dx, dy, 0, 0) > around or not map.inside(m, x + dx, y + dy) then continue;
+                    if far.spent[y + dy][x + dx] >= least or chase.used(us, x + dx, y + dy, u) then continue;
+                    least = far.spent[y + dy][x + dx];
+                    best = {true, {x + dx, y + dy}};
+                }
+            }
+        }
+    }
+    return best;
+}
+
+# -- with nobody in sight: look where nobody has looked yet; when all has been looked into,
+# -- start again; with nothing to look into, wait in the area, hidden if it can
+proc search as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    if me^.left <= 0 then return path.start(me^.x, me^.y);
+    Aim to = next_place(us, gs, m, u, false);
+    if not to.any {
+        me^.hunt.seen = {};
+        for 0..<us^.count -> sint i {
+            if (i == u or group.together(gs, i, u)) and us^.all[i].health > 0 then look(us, u, i);
+        }
+        to = next_place(us, gs, m, u, false);
+    }
+    if not to.any then to = next_place(us, gs, m, u, true);
+    if to.any then return patrol.near(us, gs, m, u, to.cell, false, true);
+    if covers(us, u, me^.x, me^.y) then return path.start(me^.x, me^.y);
+    return patrol.near(us, gs, m, u, me^.hunt.centre, false, true);
+}
+
+# -- the route from where the unit is now. In a group the leader searches and the others
+# -- stay close to it, but all go after the enemy it finds. Ask again on every tile
+proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Path stay = path.start(me^.x, me^.y);
+    if not me^.hunts then return stay;
+    sint first = patrol.head(us, gs, u);
+    look(us, first, u);
+    if me^.left <= 0 then return stay;
+    ^unit.Unit lead = ptrof(us^.all[first]);
+    sint foe = prey(us, m, first);
+    path.Path its = lead^.route;
+    if foe == unit.NOBODY {
+        if first == u then return search(us, gs, m, u);
+        if lead^.along == 0.0 and not lead^.breaks then its = search(us, gs, m, first);
+    }
+    if first != u then me^.hunt = lead^.hunt;    # -- to go on with it if the leader is lost
+    if foe != unit.NOBODY then return chase.go_for(us, gs, m, u, {us^.all[foe].x, us^.all[foe].y}, true);
+    return patrol.near(us, gs, m, u, path.last(ptrof(its)), true, true);
+}
+
+# export { wants; way; };
+
+# -- for the tests: unit u hunts around x, y
+proc send as (^unit.Unit u, sint x, sint y, sint size) {
+    u^.hunts = true;
+    u^.hunt = {{x, y}, size};
+}
+
+# test "it goes for the closest enemy in its area, not for one outside" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 10);
+    unit.add(ptrof(us), ptrof(m), 14, 10);
+    unit.add(ptrof(us), ptrof(m), 10, 5);
+    unit.add(ptrof(us), ptrof(m), 7, 10);
+    for 1..<4 -> sint i { us.all[i].side = unit.Side.RED; }
+    send(ptrof(us.all[0]), 14, 10, 5);
+    assert(prey(ptrof(us), ptrof(m), 0) == 1);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 12 and path.last(ptrof(p)).y == 10);
+    us.all[1].x = 20;
+    assert(prey(ptrof(us), ptrof(m), 0) == unit.NOBODY);
+}
+
+# test "it looks into the nearest ground first, and not twice" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    map.fill(ptrof(m), 12, 10, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(m), 6, 10, 1, 1, map.Tile.MARSH);
+    map.fill(ptrof(m), 10, 17, 1, 1, map.Tile.FOREST);    # -- outside the area
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 10);
+    send(ptrof(us.all[0]), 10, 10, 5);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 11);
+    us.all[0].x = 11;
+    us.all[0].route = path.start(11, 10);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 8);    # -- on the way to 7
+    us.all[0].x = 7;
+    us.all[0].route = path.start(7, 10);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(path.last(ptrof(p)).x == 10);    # -- all done: again
+}
+
+# test "with nothing to look into it waits, hidden if it can" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 10);
+    send(ptrof(us.all[0]), 10, 12, 5);
+    path.Path p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 1);
+    map.fill(ptrof(m), 10, 9, 1, 1, map.Tile.FOREST);    # -- it sees into it from here
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 2 and path.last(ptrof(p)).y == 9);
+    send(ptrof(us.all[0]), 20, 10, 5);
+    p = way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(p.count == 4 and path.last(ptrof(p)).x == 13);    # -- first it has to get there
+}
+
+# test "of two ways as short it takes the hidden one" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    map.fill(ptrof(m), 10, 11, 1, 2, map.Tile.FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 10);
+    path.Path p = patrol.near(ptrof(us), ptrof(gs), ptrof(m), 0, {11, 12}, false, true);
+    assert(p.count == 4 and p.cells[1].y == 11 and p.cells[2].x == 10 and p.cells[2].y == 12);
+    map.clear(ptrof(m), 30, 20);
+    map.fill(ptrof(m), 11, 10, 1, 2, map.Tile.FOREST);    # -- now on the other side
+    p = patrol.near(ptrof(us), ptrof(gs), ptrof(m), 0, {11, 12}, false, true);
+    assert(p.count == 4 and p.cells[1].x == 11 and p.cells[2].x == 11 and p.cells[2].y == 11);
+}

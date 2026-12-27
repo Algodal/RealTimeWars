@@ -1,12 +1,13 @@
 # -- Who sees whom. There is no fog: everything is seen but units that hide. No SDL.
 # import module "./rules" as rules;
 # import module "./map" as map;
+# import module "./path" as path;
 # import module "./unit" as unit;
 
 # -- a unit is on ground it can hide in, and did not give itself away by shooting
 proc hides as (^unit.Units us, ^map.Map m, sint u) bool {
     ^unit.Unit it = ptrof(us^.all[u]);
-    return it^.loud == 0 and rules.ground[sint(map.tile_at(m, it^.x, it^.y))].hides == 1;
+    return it^.loud == 0 and path.hides(m, it^.x, it^.y);
 }
 
 # -- a side sees this unit: its own always, a hidden enemy only when one of its units

@@ -18,11 +18,14 @@ type Plan as struct {
     [rules.GROUP_MOST bool] out;    # -- it will end too far away, and leave the group
 };
 
+# -- what the next click tells: what to guard, where to patrol, or where to hunt
+type Asks as enum { WARD, BEAT, AREA };
+
 type Orders as struct {
     unit.Side side;       # -- whose units take orders now
     bool active;          # -- a unit is selected
-    bool choosing;        # -- the next click tells what to guard, or where to patrol
-    bool marking;         # -- where to patrol, point by point
+    bool choosing;        # -- the next click tells what asks says
+    Asks asks;
     unit.Beat beat;       # -- the part of its way that is fixed
     path.Path tail;       # -- the part that follows the cursor
     path.Reach roam;      # -- where that can go
@@ -114,6 +117,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
         us^.all[i].chase = unit.NOBODY;
         us^.all[i].guards = false;
         us^.all[i].patrols = false;
+        us^.all[i].hunts = false;
         us^.all[i].goal = unit.Goal.NONE;
         us^.all[i].ordered = false;
     }
@@ -142,6 +146,7 @@ proc give as (^Orders o, ^unit.Units us) {
         us^.all[o^.plan.who[i]].chase = unit.NOBODY;
         us^.all[o^.plan.who[i]].guards = false;
         us^.all[o^.plan.who[i]].patrols = false;
+        us^.all[o^.plan.who[i]].hunts = false;
         us^.all[o^.plan.who[i]].goal = unit.Goal.NONE;
         us^.all[o^.plan.who[i]].ordered = true;
     }
@@ -149,10 +154,10 @@ proc give as (^Orders o, ^unit.Units us) {
 }
 
 # -- where to go is chosen, and now what to attack from there can be. Not for a chase,
-# -- a guard or a patrol: those look for themselves
+# -- a guard, a patrol or a hunt: those look for themselves
 proc aims as (^Orders o, ^unit.Units us) bool {
     ^unit.Unit u = ptrof(us^.all[o^.selected]);
-    return o^.active and o^.given and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols;
+    return o^.active and o^.given and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols and not u^.hunts;
 }
 
 # -- a unit of the group could shoot at x, y from where it will be, and none will be on it
@@ -169,7 +174,7 @@ proc can_strike as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) bool 
 
 # -- drop what follows the cursor: the arrow ends at the last pin. Points of a patrol stay
 proc rest as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
-    if not o^.marking then o^.choosing = false;
+    if o^.asks != BEAT then o^.choosing = false;
     if o^.active and not o^.given then loosen(o, us, gs, m);
 }
 
@@ -242,13 +247,30 @@ proc protect as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint w
 }
 
 # -- the next click tells the selected unit what to guard
-proc choose_ward as (^Orders o) { o^.choosing = o^.active; o^.marking = false; }
+proc choose_ward as (^Orders o) { o^.choosing = o^.active; o^.asks = WARD; }
+
+# -- the next click tells where to hunt
+proc choose_area as (^Orders o) { o^.choosing = o^.active; o^.asks = AREA; }
+
+# -- how large that area is
+proc area_size as (^Orders o, ^unit.Units us, ^group.Groups gs) sint {
+    return group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_HUNT : rules.INFANTRY_HUNT;
+}
+
+# -- the order is to hunt. For the whole group
+proc hunt as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Hunt area) {
+    give_lasting(o, us, gs, m);
+    for 0..<o^.plan.count -> sint i {
+        us^.all[o^.plan.who[i]].hunts = true;
+        us^.all[o^.plan.who[i]].hunt = area;
+    }
+}
 
 # -- the next clicks tell the selected unit where to patrol, starting from where it stands
 proc choose_beat as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     if not o^.active then return;
     o^.choosing = true;
-    o^.marking = true;
+    o^.asks = BEAT;
     o^.marks = 0;
     o^.tiles = group.travels(gs, us, o^.selected) == path.Kind.TRUCK ? rules.TRUCK_PATROL : rules.INFANTRY_PATROL;
     o^.beat = {path.start(us^.all[o^.selected].x, us^.all[o^.selected].y)};
@@ -317,6 +339,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     if us^.all[u].chase != unit.NOBODY { aim(o, us, gs, m, us^.all[u].chase); return; }
     if us^.all[u].guards { protect(o, us, gs, m, us^.all[u].ward, us^.all[u].place); return; }
     if us^.all[u].patrols { unit.Beat same = us^.all[u].beat; walk(o, us, gs, m, same); return; }
+    if us^.all[u].hunts { unit.Hunt same = us^.all[u].hunt; hunt(o, us, gs, m, same); return; }
     unit.Goal goal = us^.all[u].goal;
     if us^.all[u].route.count < 2 and goal == unit.Goal.NONE then return;
     o^.arrow = us^.all[u].route;
@@ -338,7 +361,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
 
 # -- the cursor is on x, y: draw the arrow to it
 proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
-    if o^.active and o^.choosing and o^.marking {
+    if o^.active and o^.choosing and o^.asks == BEAT {
         path.follow(ptrof(o^.tail), ptrof(o^.roam), m, counts(o, us, gs), beat_left(o), x, y);
         return;
     }
@@ -359,7 +382,11 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
     if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
-    if o^.active and o^.choosing and o^.marking { mark(o, us, gs, m, x, y, true); return; }
+    if o^.active and o^.choosing and o^.asks == BEAT { mark(o, us, gs, m, x, y, true); return; }
+    if o^.active and o^.choosing and o^.asks == AREA {
+        if map.inside(m, x, y) then hunt(o, us, gs, m, {{x, y}, area_size(o, us, gs)});
+        return;
+    }
     if o^.active and o^.choosing {
         # -- a unit of ours outside the group, or else the place. Not an enemy
         if not map.inside(m, x, y) or (u != unit.NOBODY and us^.all[u].side != o^.side) then return;
@@ -391,7 +418,7 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 }
 
 # -- the player told it what to do: for the next round, or until it is done
-proc has_order as (^unit.Units us, sint u) bool then return us^.all[u].ordered or us^.all[u].chase != unit.NOBODY or us^.all[u].guards or us^.all[u].patrols;
+proc has_order as (^unit.Units us, sint u) bool then return us^.all[u].ordered or us^.all[u].chase != unit.NOBODY or us^.all[u].guards or us^.all[u].patrols or us^.all[u].hunts;
 
 # -- its order is to hold: for the whole group
 proc hold as (^unit.Units us, ^group.Groups gs, sint u) {
@@ -429,7 +456,7 @@ proc switch_to as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint
 # -- pin the route as far as x, y and draw on from there. With too little
 # -- movement left for any other, this was the last tile: the order is given
 proc pin as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
-    if o^.active and o^.choosing and o^.marking { mark(o, us, gs, m, x, y, false); return; }
+    if o^.active and o^.choosing and o^.asks == BEAT { mark(o, us, gs, m, x, y, false); return; }
     if not o^.active or o^.choosing { click(o, us, gs, m, x, y); return; }
     if o^.given or not path.can_reach(ptrof(o^.reach), x, y) then return;
     hover(o, us, gs, m, x, y);
@@ -459,7 +486,7 @@ proc cancel as (^Orders o, ^unit.Units us, ^group.Groups gs) {
 # -- selection
 proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     if not o^.active then return;
-    if o^.choosing and o^.marking and o^.marks > 0 {
+    if o^.choosing and o^.asks == BEAT and o^.marks > 0 {
         o^.marks -= 1;
         o^.beat.points[o^.beat.way.count - 1] = false;
         o^.beat.way.count = o^.ends[o^.marks];
@@ -481,7 +508,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1714,4 +1741,52 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     group.join(ptrof(gs), ptrof(us), 0, 1);
     choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
     assert(beat_left(ptrof(o)) == rules.INFANTRY_PATROL);
+}
+
+# test "told to hunt, a click on any tile gives the order, for the whole group" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    unit.add(ptrof(us), ptrof(m), 4, 8);
+    unit.add(ptrof(us), ptrof(m), 12, 8);
+    us.all[2].side = unit.Side.RED;
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    choose_area(ptrof(o));
+    assert(not o.choosing);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
+    choose_area(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 12, 8);    # -- an enemy may stand there
+    assert(o.given and not o.choosing);
+    for 0..<2 -> sint i {
+        assert(us.all[i].hunts and has_order(ptrof(us), i) and us.all[i].hunt.centre.x == 12 and us.all[i].hunt.size == rules.INFANTRY_HUNT);
+    }
+    let_go(ptrof(o));
+    us.all[0].hunt.seen[3][3] = true;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
+    assert(o.given and us.all[0].hunts and us.all[0].hunt.seen[3][3]);    # -- looking at it does not start it again
+    restart(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 0);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 4, 9);
+    assert(not us.all[0].hunts and not us.all[1].hunts);    # -- another order ends it
+}
+
+# test "undo ends the choosing of an area, then the hunt" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 8);
+    choose_area(ptrof(o));
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not o.choosing and not us.all[0].hunts);
+    choose_area(ptrof(o));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 8);
+    assert(us.all[0].hunts);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.active and not us.all[0].hunts);
 }

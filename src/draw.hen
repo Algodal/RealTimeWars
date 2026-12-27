@@ -315,6 +315,7 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         if act == menu.Action.HOLD   { text(ren, x, y, 2.0, @(.direct) ptrof("Hold" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("H" 0)); }
         if act == menu.Action.GUARD  { text(ren, x, y, 2.0, @(.direct) ptrof("Guard..." 0));          text(ren, key, y, 2.0, @(.direct) ptrof("T" 0)); }
         if act == menu.Action.PATROL { text(ren, x, y, 2.0, @(.direct) ptrof("Patrol..." 0));         text(ren, key, y, 2.0, @(.direct) ptrof("P" 0)); }
+        if act == menu.Action.HUNT   { text(ren, x, y, 2.0, @(.direct) ptrof("Hunt..." 0));           text(ren, key, y, 2.0, @(.direct) ptrof("U" 0)); }
         if act == menu.Action.CREATE { text(ren, x, y, 2.0, @(.direct) ptrof("Create group" 0));      text(ren, key, y, 2.0, @(.direct) ptrof("G" 0)); }
         if act == menu.Action.LEAVE  { text(ren, x, y, 2.0, @(.direct) ptrof("Remove from group" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("R" 0)); }
         if act == menu.Action.LEAD   { text(ren, x, y, 2.0, @(.direct) ptrof("Make leader" 0));       text(ren, key, y, 2.0, @(.direct) ptrof("L" 0)); }
@@ -441,12 +442,11 @@ proc dots as (^sdl.Renderer ren, round.Spot a, round.Spot b, view.View v) {
     }
 }
 
-# -- the tiles a guard of c stays on
-proc draw_area as (^sdl.Renderer ren, ^map.Map m, map.Cell c, view.View v) {
-    sdl.SetRenderDrawColor(ren, 255, 225, 90, 110);
+# -- the tiles up to size from c, in the colour set before
+proc draw_area as (^sdl.Renderer ren, ^map.Map m, map.Cell c, sint size, view.View v) {
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if unit.steps(x, y, c.x, c.y) > rules.GUARD_NEAR then continue;
+            if unit.steps(x, y, c.x, c.y) > size then continue;
             sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
             sdl.RenderFillRect(ren, ptrof(t));
         }
@@ -456,8 +456,9 @@ proc draw_area as (^sdl.Renderer ren, ^map.Map m, map.Cell c, view.View v) {
 # -- what is guarded: the area under the cursor while choosing, that of the selected
 # -- unit, and a yellow dotted line from each of our guards
 proc draw_guards as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
-    if o^.active and o^.choosing and not o^.marking { draw_area(ren, m, hover, v); }
-    else if o^.active and us^.all[o^.selected].guards { draw_area(ren, m, guard.centre(us, o^.selected), v); }
+    sdl.SetRenderDrawColor(ren, 255, 225, 90, 110);
+    if o^.active and o^.choosing { if o^.asks == order.Asks.WARD then draw_area(ren, m, hover, rules.GUARD_NEAR, v); }
+    else if o^.active and us^.all[o^.selected].guards { draw_area(ren, m, guard.centre(us, o^.selected), rules.GUARD_NEAR, v); }
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if not u^.guards or u^.side != o^.side then continue;
@@ -465,6 +466,19 @@ proc draw_guards as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Order
         if u^.ward != unit.NOBODY then to = round.spot(us, u^.ward);
         sdl.SetRenderDrawColor(ren, 255, 225, 90, 255);
         dots(ren, round.spot(us, i), to, v);
+    }
+}
+
+# -- where our units hunt, in purple: the area under the cursor while choosing, that of the
+# -- selected unit, and a dotted line from each hunter to the middle of its area
+proc draw_hunts as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v, map.Cell hover) {
+    sdl.SetRenderDrawColor(ren, 205, 90, 255, 125);
+    if o^.active and o^.choosing { if o^.asks == order.Asks.AREA then draw_area(ren, m, hover, order.area_size(o, us, gs), v); }
+    else if o^.active and us^.all[o^.selected].hunts { draw_area(ren, m, us^.all[o^.selected].hunt.centre, us^.all[o^.selected].hunt.size, v); }
+    sdl.SetRenderDrawColor(ren, 120, 40, 180, 255);
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.hunts and u^.side == o^.side then dots(ren, round.spot(us, i), {u^.hunt.centre.x, u^.hunt.centre.y}, v);
     }
 }
 
@@ -485,7 +499,7 @@ proc draw_points as (^sdl.Renderer ren, ^unit.Beat b, view.View v) {
 # -- where our units patrol, in green. While choosing: the tiles the way can still go to, the
 # -- fixed part of it, and the part that follows the cursor
 proc draw_patrols as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v) {
-    if o^.active and o^.choosing and o^.marking {
+    if o^.active and o^.choosing and o^.asks == order.Asks.BEAT {
         sdl.SetRenderDrawColor(ren, 60, 220, 170, 95);
         for 0..<m^.rows -> sint y {
             for 0..<m^.cols -> sint x {
@@ -510,7 +524,7 @@ proc draw_patrols as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orde
 
 # -- over the end of the way being drawn: how many tiles are left
 proc draw_left as (^sdl.Renderer ren, ^order.Orders o, view.View v) {
-    if not o^.active or not o^.choosing or not o^.marking then return;
+    if not o^.active or not o^.choosing or o^.asks != order.Asks.BEAT then return;
     map.Cell c = path.last(ptrof(o^.tail));
     r032 x = view.left_of(v, c.x) + v.tile / 2.0;
     r032 y = view.top_of(v, c.y);
@@ -646,6 +660,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     draw_range(ren, m, us, o, v);
     draw_guards(ren, m, us, o, v, hover);
     draw_patrols(ren, m, us, o, v);
+    draw_hunts(ren, m, us, o, gs, v, hover);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
         if not sight.sees(us, m, o^.side, i) then continue;

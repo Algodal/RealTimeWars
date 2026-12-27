@@ -133,6 +133,8 @@ proc join as (^Groups gs, ^unit.Units us, sint g, sint u) bool {
     us^.all[u].guards = us^.all[gs^.all[g].members[0]].guards and us^.all[u].ward != u;
     us^.all[u].patrols = us^.all[gs^.all[g].members[0]].patrols;
     us^.all[u].beat = us^.all[gs^.all[g].members[0]].beat;
+    us^.all[u].hunts = us^.all[gs^.all[g].members[0]].hunts;
+    us^.all[u].hunt = us^.all[gs^.all[g].members[0]].hunt;
     gs^.all[g].members[gs^.all[g].count] = u;
     gs^.all[g].count += 1;
     forget(gs, u);

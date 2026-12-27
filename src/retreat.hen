@@ -75,7 +75,7 @@ proc useful as (^unit.Units us, ^map.Map m, sint u, sint x, sint y) bool {
 proc begin as (^unit.Units us) {
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
-        u^.breaks = u^.later and u^.losing == unit.Losing.FALL_BACK and u^.route.count < 2 and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols and u^.goal == unit.Goal.NONE;
+        u^.breaks = u^.later and u^.losing == unit.Losing.FALL_BACK and u^.route.count < 2 and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols and not u^.hunts and u^.goal == unit.Goal.NONE;
         u^.broke = u^.breaks;
         u^.later = false;
         u^.hit = false;
@@ -92,10 +92,11 @@ proc start as (^unit.Units us, ^map.Map m) bool {
         if not u^.hit then continue;
         u^.hit = false;
         if u^.health <= 0 or u^.health > rules.LOSING or u^.broke or not threatened(us, m, i) then continue;
-        if u^.losing == unit.Losing.FIGHT and (u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards or u^.patrols or u^.goal != unit.Goal.NONE) then continue;
+        if u^.losing == unit.Losing.FIGHT and (u^.route.count > 1 or u^.chase != unit.NOBODY or u^.guards or u^.patrols or u^.hunts or u^.goal != unit.Goal.NONE) then continue;
         u^.chase = unit.NOBODY;
         u^.guards = false;
         u^.patrols = false;
+        u^.hunts = false;
         u^.goal = unit.Goal.NONE;
         u^.breaks = true;
         u^.broke = true;
