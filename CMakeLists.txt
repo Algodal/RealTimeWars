@@ -41,9 +41,24 @@ hen_game(rtw
     MODULE_PATH src
     OPTIONS     ${RTW_HEN_OPTIONS})
 
+# The maps go next to the game
+file(GLOB RTW_MAPS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/maps/*.txt")
+set(RTW_MAP_COPIES)
+foreach(map IN LISTS RTW_MAPS)
+    get_filename_component(map_name "${map}" NAME)
+    set(copy "${CMAKE_BINARY_DIR}/maps/${map_name}")
+    add_custom_command(OUTPUT "${copy}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/maps"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${map}" "${copy}"
+        DEPENDS "${map}" VERBATIM)
+    list(APPEND RTW_MAP_COPIES "${copy}")
+endforeach()
+add_custom_target(rtw_maps DEPENDS ${RTW_MAP_COPIES})
+add_dependencies(rtw rtw_maps)
+
 # --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
 enable_testing()
-foreach(m rules map view path unit sight order round meet group guard patrol hunt aim fire chase cover retreat menu)
+foreach(m rules map mapfile view path unit sight order round meet group guard patrol hunt aim fire chase cover retreat menu)
     # every test is one of its own here, so that they run side by side
     set(file "${CMAKE_SOURCE_DIR}/src/${m}.hen")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
@@ -54,8 +69,11 @@ foreach(m rules map view path unit sight order round meet group guard patrol hun
     endforeach()
 endforeach()
 
+# plays the map in the source folder, so that F5 shows a change to it at once.
+# Another one: cmake -DRTW_MAP=maps/<name>.txt --preset debug
+set(RTW_MAP "maps/start.txt" CACHE STRING "The map that the target run plays")
 add_custom_target(run
-    COMMAND rtw.exe
+    COMMAND rtw.exe "${CMAKE_SOURCE_DIR}/${RTW_MAP}"
     DEPENDS rtw
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL)

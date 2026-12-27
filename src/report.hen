@@ -16,4 +16,13 @@ proc warn as (@(.ro, .nullterm) Raw<^[data]> what) {
     sdl.LogWarn(APP, @(.direct) ptrof("%s: %s" 0), what, sdl.GetError());
 }
 
-# export { fatal; warn; };
+# -- a map file has a mistake: log it and show it
+proc map_wrong as (@(.ro, .nullterm) Raw<^[data]> file, sint line, @(.ro, .nullterm) Raw<^[data]> why) {
+    [1400 data] room;
+    sdl.snprintf(Raw(ptrof(room)), sizeof(room), @(.direct) ptrof("%s\nLine %d: %s" 0), file, line, why);
+    @(.ro, .nullterm) Raw<^[data]> all = @(.trust) cast(ptrof(room));
+    sdl.LogError(APP, @(.direct) ptrof("%s" 0), all);
+    sdl.ShowSimpleMessageBox(sdl.MESSAGEBOX_ERROR, @(.direct) ptrof("RTW could not read the map" 0), all, 0);
+}
+
+# export { fatal; warn; map_wrong; };

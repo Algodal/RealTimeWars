@@ -358,6 +358,9 @@ mode, not for the released game.
 | Developer map editor | yes | compiled out |
 | Player map editor, unlocked by clearing the game | yes | yes |
 
+Maps are text files: readable, easy to change by hand, and git shows what changed. The letters are explained
+in the file and the format has a version, so that old maps go on working. README.md describes it. **(Decided)**
+
 **Decided.** Both editors share one core; the developer-only parts are what release leaves out.
 
 ## 6. Art and sound
@@ -449,7 +452,7 @@ The game loop comes first, as small as possible.
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
-| 14 | Debug mode, saved maps, developer map editor | |
+| 14 | Saved maps (done), then the developer map editor, then debug mode | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |

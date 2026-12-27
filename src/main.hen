@@ -1,6 +1,7 @@
 # -- RTW: the window, the input and the main loop.
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
 # import module "./map" as map;
+# import module "./mapfile" as mapfile;
 # import module "./view" as view;
 # import module "./path" as path;
 # import module "./unit" as unit;
@@ -17,8 +18,6 @@
 # -- the game is drawn at this size, then scaled to any window in the same shape
 sint SCREEN_W as 1920;
 sint SCREEN_H as 1080;
-sint COLS     as 30;
-sint ROWS     as 20;
 r032 PAN      as 1400.0;    # -- how fast keys move the map, pixels a second
 
 map.Map field;
@@ -28,6 +27,9 @@ round.Round game;
 group.Groups groups;
 menu.Menu popup;
 view.View camera;
+mapfile.Sheet sheet;    # -- what was read from a map file last
+[1024 data] file_text;
+mapfile.Text file;      # -- the map file being played
 
 # -- what the player is holding down
 type Held as struct {
@@ -42,37 +44,46 @@ r032 mouse_y;
 bool fullscreen;
 bool quit;
 
-proc place as (sint x, sint y, unit.Side side, path.Kind kind) {
-    sint u = unit.add(ptrof(units), ptrof(field), x, y);
-    if u == unit.NOBODY {
-        sdl.LogWarn(0, @(.direct) ptrof("No unit placed at %d,%d: taken, outside the map, or too many units" 0), x, y);
-        return;
+# -- play this map file from its beginning. When it cannot be read the player is told why, and
+# -- the map that was there stays. False then
+proc open_map as (^sdl.Window win) bool {
+    u064 size = 0;
+    var bytes = sdl.LoadFile(file, ptrof(size));
+    if bytes == 0 {
+        report.fatal(@(.direct) ptrof("RTW could not open the map" 0));
+        return false;
     }
-    units.all[u].side = side;
-    unit.become(ptrof(units.all[u]), kind);
-    if path.cost(ptrof(field), kind, x, y) == path.CANNOT then
-        sdl.LogWarn(0, @(.direct) ptrof("The unit at %d,%d is on a tile it cannot enter" 0), x, y);
+    defer sdl.free(bytes);
+    @(.ro) ^[size data] text = @(.trust) cast(bytes);
+    if not mapfile.read(text, ptrof(sheet)) {
+        report.map_wrong(file, sheet.line, sheet.wrong);
+        return false;
+    }
+    bool same = field.cols == sheet.field.cols and field.rows == sheet.field.rows;
+    field = sheet.field;
+    units = sheet.units;
+    groups = {};
+    game = {};
+    popup = {};
+    unit.Side side = orders.side;
+    orders = {};
+    orders.side = side;
+    if not same then camera = view.centre(field.cols, field.rows, view.NORMAL, SCREEN_W, SCREEN_H);
+    [mapfile.NAME + 8 data] title;
+    sdl.snprintf(Raw(ptrof(title)), sizeof(title), @(.direct) ptrof("RTW - %s" 0), Raw(ptrof(sheet.name)));
+    @(.ro, .nullterm) Raw<^[data]> shown = @(.trust) cast(ptrof(title));
+    if not sdl.SetWindowTitle(win, shown) then report.warn(@(.direct) ptrof("No window title" 0));
+    return true;
 }
 
-proc start as () {
-    map.clear(ptrof(field), COLS, ROWS);
-    # -- a small landscape to try every terrain, until there are saved maps
-    map.fill(ptrof(field), 3, 11, 24, 1, ROAD);
-    map.fill(ptrof(field), 8, 3, 1, 14, ROAD);
-    map.fill(ptrof(field), 14, 8, 2, 2, FOREST);
-    map.fill(ptrof(field), 10, 13, 2, 3, FOREST);
-    map.fill(ptrof(field), 21, 8, 3, 2, FOREST);
-    map.fill(ptrof(field), 17, 8, 1, 2, FOREST);
-    map.fill(ptrof(field), 17, 6, 3, 2, MOUNTAIN);
-    map.fill(ptrof(field), 11, 6, 1, 3, MOUNTAIN);
-    map.fill(ptrof(field), 14, 13, 4, 2, MARSH);
-    place(12, 10, BLUE, INFANTRY);
-    place(12, 11, BLUE, TRUCK);
-    place(16, 9, RED, INFANTRY);    # -- with a forest on both sides
-    place(16, 11, RED, INFANTRY);   # -- and a damaged one on the road, to see whom units choose
-    units.all[units.count - 1].health = 60;
-    units.all[units.count - 1].shown = 60;
-    camera = view.centre(COLS, ROWS, view.NORMAL, SCREEN_W, SCREEN_H);
+# -- the map to play: the one named when the game was started, or else maps/start.txt next to it
+proc find_map as (s032 argc, Raw<^[? Raw<^[data]>]> argv) {
+    if argc > 1 {
+        sdl.snprintf(Raw(ptrof(file_text)), sizeof(file_text), @(.direct) ptrof("%s" 0), @(.trust) argv^[1]);
+    } else {
+        sdl.snprintf(Raw(ptrof(file_text)), sizeof(file_text), @(.direct) ptrof("%smaps/start.txt" 0), sdl.GetBasePath());
+    }
+    file = @(.trust) cast(ptrof(file_text));
 }
 
 # -- ---- groups and the menu ---------------------------------------------------
@@ -171,7 +182,7 @@ proc select_next as (sint step) {
     if u == unit.NOBODY then return;
     order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
     camera = view.reveal(camera, units.all[u].x, units.all[u].y, SCREEN_W, SCREEN_H);
-    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
+    camera = view.keep_in(camera, field.cols, field.rows, SCREEN_W, SCREEN_H);
 }
 
 # -- the last choice is taken back
@@ -262,6 +273,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_TAB then select_next(held.shift_l or held.shift_r ? -1 : 1);
     }
     if k == sdl.SDLK_SPACE and not game.running then play();
+    if k == sdl.SDLK_F5 then open_map(win);
     if k == sdl.SDLK_F11 then switch_screen(win);
 }
 
@@ -320,10 +332,10 @@ proc on_event as (^sdl.Window win, ^sdl.Event e) {
         if e^.button.button == sdl.BUTTON_MIDDLE then held.drag = false;
     }
     if t == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
-        r032 smallest = view.farthest(COLS, ROWS, SCREEN_W, SCREEN_H);
+        r032 smallest = view.farthest(field.cols, field.rows, SCREEN_W, SCREEN_H);
         camera = view.zoom(camera, e^.wheel.y, e^.wheel.mouse_x, e^.wheel.mouse_y, smallest);
     }
-    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
+    camera = view.keep_in(camera, field.cols, field.rows, SCREEN_W, SCREEN_H);
 }
 
 proc move_camera as (r032 dt) {
@@ -331,7 +343,7 @@ proc move_camera as (r032 dt) {
     if held.right then camera.x -= PAN * dt;
     if held.up    then camera.y += PAN * dt;
     if held.down  then camera.y -= PAN * dt;
-    camera = view.keep_in(camera, COLS, ROWS, SCREEN_W, SCREEN_H);
+    camera = view.keep_in(camera, field.cols, field.rows, SCREEN_W, SCREEN_H);
 }
 
 proc find_cursor as (^sdl.Renderer ren) {
@@ -343,7 +355,7 @@ proc find_cursor as (^sdl.Renderer ren) {
 
 # -- ---- the main loop ---------------------------------------------------------
 # -- the exit code is 0, or 1 when the game could not start
-proc main as () s032 {
+proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
     defer sdl.Quit();
     if not sdl.Init(sdl.INIT_VIDEO) {
         report.fatal(@(.direct) ptrof("RTW could not start SDL" 0));
@@ -367,7 +379,8 @@ proc main as () s032 {
     if not sdl.SetWindowMinimumSize(win, 640, 360) then report.warn(@(.direct) ptrof("No smallest window size" 0));
     if not sdl.SetRenderVSync(ren, 1) then report.warn(@(.direct) ptrof("No vsync" 0));
 
-    start();
+    find_map(argc, argv);
+    if not open_map(win) then return 1;
     bool shown = true;    # -- the last frame reached the screen
     u064 last = sdl.GetTicks();
     loop not quit {
