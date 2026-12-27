@@ -85,8 +85,8 @@ proc give_way as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
         ^unit.Unit u = ptrof(us^.all[i]);
         against[i] = unit.NOBODY;
         if u^.health <= 0 or u^.along > 0.0 or u^.route.count < 2 then continue;
-        # -- a chase or a guard chooses a free tile by itself
-        if u^.route.count == 2 and u^.chase == unit.NOBODY and not u^.guards then short[i] = end_lost(us, i);
+        # -- a chase, a guard or a patrol chooses a free tile by itself
+        if u^.route.count == 2 and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols then short[i] = end_lost(us, i);
         if not short[i] then against[i] = head_on(us, i);
     }
     for 0..<us^.count -> sint i {

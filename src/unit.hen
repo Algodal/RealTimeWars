@@ -20,6 +20,13 @@ type Goal as enum { NONE, FOE, TILE };
 # -- what the alert over its head tells: about its group, then about its shooting
 type Says as enum { LEFT, BACK, FIRES, ANSWERS, STRIKES, LOST, DESTROYED, RETREATS };    # -- LOST: its target
 
+# -- what a patrol walks there and back. way starts where the unit stood when told to
+type Beat as struct {
+    path.Path way;
+    sint aim;         # -- the tile of it to go to next
+    bool home;        # -- on the way back
+};
+
 type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
@@ -43,6 +50,8 @@ type Unit as struct {
     bool guards;      # -- it guards something. Lasts over the rounds
     sint ward;        # -- the unit it guards, or NOBODY: then it guards a place
     map.Cell place;
+    bool patrols;     # -- it walks a beat. Lasts over the rounds
+    Beat beat;
     bool ordered;     # -- the player gave it an order for the next round, to stay included
     Goal goal;        # -- what to attack at the end of its move. For one round, one attack
     sint prey;        # -- that enemy
@@ -137,7 +146,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { steps; apart; hits; ready; Goal; Side; Fire; Losing; Says; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; hits; ready; Goal; Side; Fire; Losing; Says; Beat; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

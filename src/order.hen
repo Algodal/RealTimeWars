@@ -21,7 +21,12 @@ type Plan as struct {
 type Orders as struct {
     unit.Side side;       # -- whose units take orders now
     bool active;          # -- a unit is selected
-    bool choosing;        # -- the next click tells what to guard
+    bool choosing;        # -- the next click tells what to guard, or where to patrol
+    bool marking;         # -- where to patrol, point by point
+    path.Path beat;       # -- the way through the points so far
+    path.Reach roam;      # -- where the next one can be
+    sint marks;           # -- how many points there are
+    [rules.PATROL_POINTS + 1 sint] ends;    # -- how long beat was before each
     bool given;           # -- its order is given: the arrow no longer follows the cursor
     sint selected;        # -- which unit
     path.Path arrow;      # -- the whole route shown: pinned, then loose
@@ -106,6 +111,7 @@ proc clear as (^unit.Units us, ^group.Groups gs, sint u) {
         us^.all[i].route = path.start(us^.all[i].x, us^.all[i].y);
         us^.all[i].chase = unit.NOBODY;
         us^.all[i].guards = false;
+        us^.all[i].patrols = false;
         us^.all[i].goal = unit.Goal.NONE;
         us^.all[i].ordered = false;
     }
@@ -133,17 +139,18 @@ proc give as (^Orders o, ^unit.Units us) {
         us^.all[o^.plan.who[i]].route = o^.plan.routes[i];
         us^.all[o^.plan.who[i]].chase = unit.NOBODY;
         us^.all[o^.plan.who[i]].guards = false;
+        us^.all[o^.plan.who[i]].patrols = false;
         us^.all[o^.plan.who[i]].goal = unit.Goal.NONE;
         us^.all[o^.plan.who[i]].ordered = true;
     }
     o^.given = true;
 }
 
-# -- where to go is chosen, and now what to attack from there can be. Not for a chase
-# -- or a guard: those look for themselves
+# -- where to go is chosen, and now what to attack from there can be. Not for a chase,
+# -- a guard or a patrol: those look for themselves
 proc aims as (^Orders o, ^unit.Units us) bool {
     ^unit.Unit u = ptrof(us^.all[o^.selected]);
-    return o^.active and o^.given and u^.chase == unit.NOBODY and not u^.guards;
+    return o^.active and o^.given and u^.chase == unit.NOBODY and not u^.guards and not u^.patrols;
 }
 
 # -- a unit of the group could shoot at x, y from where it will be, and none will be on it
@@ -158,9 +165,9 @@ proc can_strike as (^Orders o, ^unit.Units us, ^map.Map m, sint x, sint y) bool 
     return any;
 }
 
-# -- drop what follows the cursor: the arrow ends at the last pin
+# -- drop what follows the cursor: the arrow ends at the last pin. Points of a patrol stay
 proc rest as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
-    o^.choosing = false;
+    if not o^.marking then o^.choosing = false;
     if o^.active and not o^.given then loosen(o, us, gs, m);
 }
 
@@ -205,6 +212,7 @@ proc can_go as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x,
 
 proc go as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     if not can_go(o, us, gs, m, x, y) then return;
+    o^.choosing = false;
     if o^.given then restart(o, us, gs, m, o^.selected);
     click(o, us, gs, m, x, y);
 }
@@ -232,7 +240,61 @@ proc protect as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint w
 }
 
 # -- the next click tells the selected unit what to guard
-proc choose_ward as (^Orders o) { o^.choosing = o^.active; }
+proc choose_ward as (^Orders o) { o^.choosing = o^.active; o^.marking = false; }
+
+# -- the next clicks tell the selected unit where to patrol, starting from where it stands
+proc choose_beat as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    if not o^.active then return;
+    o^.choosing = true;
+    o^.marking = true;
+    o^.marks = 0;
+    o^.beat = path.start(us^.all[o^.selected].x, us^.all[o^.selected].y);
+    look_round(o, us, gs, m);
+}
+
+# -- where the next point of the patrol can be
+proc look_round as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    map.Cell end = path.last(ptrof(o^.beat));
+    # -- in movement, enough for the slowest ground; can_mark counts the tiles
+    sint most = (rules.PATROL_TILES + 1 - o^.beat.count) * 3;
+    path.explore(ptrof(o^.roam), m, group.travels(gs, us, o^.selected), end.x, end.y, most < path.MAX_STEPS ? most : path.MAX_STEPS);
+}
+
+# -- the way from the last point to x, y, or only that point when it is too far
+proc leg as (^Orders o, ^map.Map m, sint x, sint y) path.Path {
+    map.Cell end = path.last(ptrof(o^.beat));
+    path.Path stay = path.start(end.x, end.y);
+    sint left = rules.PATROL_TILES + 1 - o^.beat.count;
+    if unit.steps(end.x, end.y, x, y) > left or not path.can_reach(ptrof(o^.roam), x, y) then return stay;
+    path.Path p = path.shortest(ptrof(o^.roam), m, x, y);
+    return p.count - 1 > left ? stay : p;
+}
+
+# -- a point of the patrol. The last point again, or no more points or tiles left: the
+# -- order is given
+proc mark as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
+    map.Cell end = path.last(ptrof(o^.beat));
+    if x != end.x or y != end.y {
+        path.Path p = leg(o, m, x, y);
+        if p.count < 2 then return;
+        o^.ends[o^.marks] = o^.beat.count;
+        o^.marks += 1;
+        path.join(ptrof(o^.beat), ptrof(p));
+        look_round(o, us, gs, m);
+        if o^.marks < rules.PATROL_POINTS and o^.beat.count <= rules.PATROL_TILES then return;
+    }
+    if o^.marks == 0 then return;
+    walk(o, us, gs, m, {o^.beat, 0, false});
+}
+
+# -- the order is to patrol. For the whole group
+proc walk as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Beat beat) {
+    give_lasting(o, us, gs, m);
+    for 0..<o^.plan.count -> sint i {
+        us^.all[o^.plan.who[i]].patrols = true;
+        us^.all[o^.plan.who[i]].beat = beat;
+    }
+}
 
 # -- the order is to target an enemy: the unit and its group chase and attack it,
 # -- round after round. A route begun is dropped
@@ -255,6 +317,7 @@ proc pick as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
     loosen(o, us, gs, m);
     if us^.all[u].chase != unit.NOBODY { aim(o, us, gs, m, us^.all[u].chase); return; }
     if us^.all[u].guards { protect(o, us, gs, m, us^.all[u].ward, us^.all[u].place); return; }
+    if us^.all[u].patrols { unit.Beat same = us^.all[u].beat; walk(o, us, gs, m, same); return; }
     unit.Goal goal = us^.all[u].goal;
     if us^.all[u].route.count < 2 and goal == unit.Goal.NONE then return;
     o^.arrow = us^.all[u].route;
@@ -293,6 +356,7 @@ proc hover as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
     sint u = unit.unit_at(us, x, y);
     if u != unit.NOBODY and not sight.sees(us, m, o^.side, u) then u = unit.NOBODY;    # -- do not give it away
+    if o^.active and o^.choosing and o^.marking { mark(o, us, gs, m, x, y); return; }
     if o^.active and o^.choosing {
         # -- a unit of ours outside the group, or else the place. Not an enemy
         if not map.inside(m, x, y) or (u != unit.NOBODY and us^.all[u].side != o^.side) then return;
@@ -324,7 +388,7 @@ proc click as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, 
 }
 
 # -- the player told it what to do: for the next round, or until it is done
-proc has_order as (^unit.Units us, sint u) bool then return us^.all[u].ordered or us^.all[u].chase != unit.NOBODY or us^.all[u].guards;
+proc has_order as (^unit.Units us, sint u) bool then return us^.all[u].ordered or us^.all[u].chase != unit.NOBODY or us^.all[u].guards or us^.all[u].patrols;
 
 # -- its order is to hold: for the whole group
 proc hold as (^unit.Units us, ^group.Groups gs, sint u) {
@@ -391,6 +455,12 @@ proc cancel as (^Orders o, ^unit.Units us, ^group.Groups gs) {
 # -- selection
 proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     if not o^.active then return;
+    if o^.choosing and o^.marking and o^.marks > 0 {
+        o^.marks -= 1;
+        o^.beat.count = o^.ends[o^.marks];
+        look_round(o, us, gs, m);
+        return;
+    }
     if o^.choosing { o^.choosing = false; return; }
     if o^.pins == 0 { o^.active = false; return; }
     if o^.given and us^.all[o^.selected].goal != unit.Goal.NONE {
@@ -406,7 +476,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; leg; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
@@ -1482,4 +1552,94 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     assert(after(ptrof(o), ptrof(us), ptrof(gs), 1) == 3 and after(ptrof(o), ptrof(us), ptrof(gs), -1) == 0);
     hold(ptrof(us), ptrof(gs), 2);
     assert(has_order(ptrof(us), 1) and has_order(ptrof(us), 2) and not has_order(ptrof(us), 3));
+}
+
+# test "a patrol goes through the points, and the last one again gives the order" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);    # -- no point yet
+    assert(o.choosing and not us.all[0].patrols);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 9);
+    assert(o.marks == 2 and o.beat.count == 10 and o.choosing);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 12, 9);    # -- 13 tiles in all
+    assert(o.marks == 2);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 8, 9);
+    assert(us.all[0].patrols and o.given and not o.choosing and has_order(ptrof(us), 0) and not aims(ptrof(o), ptrof(us)));
+    assert(us.all[0].beat.way.count == 10 and path.last(ptrof(us.all[0].beat.way)).y == 9);
+}
+
+# test "the most points or tiles allowed give the order by themselves" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3 + rules.PATROL_TILES, 5);
+    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.PATROL_TILES + 1);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    for 0..<rules.PATROL_POINTS -> sint i {
+        assert(o.choosing);
+        click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 4 + i, 5);
+    }
+    assert(us.all[0].patrols and us.all[0].beat.way.count == rules.PATROL_POINTS + 1);
+}
+
+# test "undo takes back point by point, then the choosing; cancel takes back all" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 8);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.choosing and o.marks == 1 and o.beat.count == 4);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(o.choosing and o.marks == 0 and o.beat.count == 1);
+    undo(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    assert(not o.choosing and o.active);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 6, 5);
+    assert(us.all[0].patrols);
+    cancel(ptrof(o), ptrof(us), ptrof(gs));
+    assert(not us.all[0].patrols and not o.active);
+}
+
+# test "looking at a patrol does not start it again, and another order ends it" in "patrol" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 20);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 3, 6);
+    group.create(ptrof(gs), 0);
+    group.join(ptrof(gs), ptrof(us), 0, 1);
+    Orders o;
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 3, 5);
+    choose_beat(ptrof(o), ptrof(us), ptrof(gs), ptrof(m));
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(us.all[0].patrols and us.all[1].patrols);
+    for 0..<2 -> sint i { us.all[i].beat.aim = 4; us.all[i].beat.home = true; }
+    let_go(ptrof(o));
+    pick(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
+    assert(o.given);
+    for 0..<2 -> sint i { assert(us.all[i].patrols and us.all[i].beat.aim == 4 and us.all[i].beat.home and us.all[i].beat.way.count == 7); }
+    restart(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 1);
+    click(ptrof(o), ptrof(us), ptrof(gs), ptrof(m), 5, 6);
+    for 0..<2 -> sint i { assert(not us.all[i].patrols); }
 }

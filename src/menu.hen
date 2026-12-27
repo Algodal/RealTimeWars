@@ -5,13 +5,13 @@
 
 r032 WIDTH  as 400.0;    # -- pixels on the 1920 x 1080 screen
 r032 HEIGHT as 44.0;     # -- of one item
-sint MOST   as 17;       # -- items at most; groups to join past that are left out
+sint MOST   as 18;       # -- items at most; groups to join past that are left out
 
 # -- of a unit. FORGET: do not join the old group again. Then of a tile, for the selected
 # -- unit: go there, attack the enemy on it, attack the location, chase that enemy, guard it.
 # -- Then of the game
 type Action as enum {
-    MOVE, ATTACK, HOLD, GUARD, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING,
+    MOVE, ATTACK, HOLD, GUARD, PATROL, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING,
     GO, STRIKE, SHELL, CHASE, WARD,
     PLAY, FULLSCREEN, QUIT
 };
@@ -67,11 +67,12 @@ proc fill as (^Menu m, ^group.Groups gs, ^unit.Units us, sint u) {
     put(m, ATTACK, group.NONE, true);
     put(m, HOLD, group.NONE, true);
     put(m, GUARD, group.NONE, true);
+    put(m, PATROL, group.NONE, true);
     put(m, CREATE, group.NONE, not grouped);
     for 0..<group.MAX_GROUPS -> sint g {
         if m^.count < MOST - 6 and group.can_join(gs, us, g, u) then put(m, JOIN, g, true);
     }
-    if m^.count == 5 then put(m, JOIN, group.NONE, false);    # -- no group to join
+    if m^.count == 6 then put(m, JOIN, group.NONE, false);    # -- no group to join
     sint old = group.lost_from(gs, u);
     if old == group.NONE { put(m, LEAVE, group.NONE, grouped); } else { put(m, FORGET, old, true); }
     put(m, LEAD, group.NONE, grouped and not group.is_leader(gs, u));
@@ -145,10 +146,10 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 12);
-    assert(n.items[10].losing == unit.Losing.FALL_BACK and n.items[11].losing == unit.Losing.FIGHT);
-    assert(n.items[8].fire == unit.Fire.RETURN and n.items[9].fire == unit.Fire.ON_SIGHT);
-    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), ATTACK) == 1 and find(ptrof(n), HOLD) == 2 and find(ptrof(n), GUARD) == 3 and find(ptrof(n), CREATE) == 4);
+    assert(n.count == 13);
+    assert(n.items[11].losing == unit.Losing.FALL_BACK and n.items[12].losing == unit.Losing.FIGHT);
+    assert(n.items[9].fire == unit.Fire.RETURN and n.items[10].fire == unit.Fire.ON_SIGHT);
+    assert(find(ptrof(n), MOVE) == 0 and find(ptrof(n), ATTACK) == 1 and find(ptrof(n), HOLD) == 2 and find(ptrof(n), GUARD) == 3 and find(ptrof(n), PATROL) == 4 and find(ptrof(n), CREATE) == 5);
     assert(find(ptrof(n), JOIN) == -1 and find(ptrof(n), LEAVE) == -1 and find(ptrof(n), LEAD) == -1);
 }
 
@@ -164,9 +165,9 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     for 1..<4 -> sint i { group.create(ptrof(gs), i); }
     fill(ptrof(n), ptrof(gs), ptrof(us), 0);
-    assert(n.count == 13);    # -- groups 0 and 1, not the far one
-    assert(n.items[5].group == 0 and n.items[6].group == 1);
-    assert(find(ptrof(n), JOIN) == 5);
+    assert(n.count == 14);    # -- groups 0 and 1, not the far one
+    assert(n.items[6].group == 0 and n.items[7].group == 1);
+    assert(find(ptrof(n), JOIN) == 6);
 }
 
 # test "a leader can leave but not lead again; a member can do both" in "menu" {
@@ -193,7 +194,7 @@ proc find as (^Menu m, Action act) sint {
     group.Groups gs;
     Menu n;
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 1900.0, 1070.0, 1920.0, 1080.0);
-    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 12);
+    assert(n.open and n.x == 1920.0 - WIDTH and n.y == 1080.0 - HEIGHT * 13);
     show(ptrof(n), ptrof(gs), ptrof(us), 0, 300.0, 200.0, 1920.0, 1080.0);
     assert(n.x == 300.0 and n.y == 200.0);
 }
@@ -210,7 +211,7 @@ proc find as (^Menu m, Action act) sint {
     assert(item_at(ptrof(n), 301.0, 201.0) == 0);
     assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 4.5) == 4);
     assert(item_at(ptrof(n), 299.0, 201.0) == -1);
-    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 12.5) == -1);
+    assert(item_at(ptrof(n), 301.0, 200.0 + HEIGHT * 13.5) == -1);
 }
 
 # test "a lost unit can be told not to come back, or be added by hand" in "menu" {
