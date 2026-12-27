@@ -10,6 +10,7 @@
 # import module "./group" as group;
 # import module "./guard" as guard;
 # import module "./patrol" as patrol;
+# import module "./hunt" as hunt;
 # import module "./meet" as meet;
 # import module "./cover" as cover;
 # import module "./retreat" as retreat;
@@ -31,7 +32,7 @@ proc begin as (^Round r, ^unit.Units us) {
         us^.all[i].left = us^.all[i].move;
         us^.all[i].attacked = false;
         us^.all[i].stopped = false;
-        us^.all[i].ordered = false;    # -- for one round. A chase, a guard or a patrol goes on
+        us^.all[i].ordered = false;    # -- for one round. A chase, a guard, a patrol or a hunt goes on
         us^.all[i].sent = us^.all[i].route.count > 1;
         us^.all[i].told = us^.all[i].goal != unit.Goal.NONE;
         us^.all[i].covering = false;
@@ -66,6 +67,7 @@ proc needs as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) r032 {
 proc arrive as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     ^unit.Unit u = ptrof(us^.all[i]);
     u^.along = 0.0;
+    u^.loud = 0;    # -- its shot gave away where it was, not where it is now
     u^.x = u^.route.cells[1].x;
     u^.y = u^.route.cells[1].y;
     u^.left -= path.cost(m, group.travels(gs, us, i), u^.x, u^.y);
@@ -105,7 +107,7 @@ proc move_all as (^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt) bool {
 
 # -- on a tile, before the next step: a unit that is losing stops, and gets away once
 # -- the shot has landed; a chase, a
-# -- guard or a patrol looks again, and a chase gives up a target that has hidden
+# -- guard, a patrol or a hunter looks again, and a chase gives up a target that has hidden
 proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     ^unit.Unit u = ptrof(us^.all[i]);
     if u^.breaks and u^.landing > 0.0 { u^.route = path.start(u^.x, u^.y); return; }
@@ -129,6 +131,7 @@ proc choose_way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint i) {
     }
     if u^.guards { u^.route = guard.way(us, gs, m, i); return; }
     if u^.patrols then u^.route = patrol.way(us, gs, m, i);
+    if u^.hunts then u^.route = hunt.way(us, gs, m, i);
 }
 
 # -- shots fly for a moment: only when they land is the health on the screen less, and
@@ -148,6 +151,7 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
         u^.chase = unit.NOBODY;
         u^.guards = false;
         u^.patrols = false;
+        u^.hunts = false;
         group.leave(gs, i);
         group.forget(gs, i);
         # -- far from everything, so that it is never near, seen or in the way
@@ -172,6 +176,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     }
     land(us, gs, dt);
     sight.remember(us, m);
+    hunt.remember(us, m);
     if r^.shots > 0.0 then r^.shots -= dt;
     if fire.shoot(us, gs, m) then r^.shots = rules.SHOT_TIME;
     if r^.shots > 0.0 then done = false;
@@ -483,7 +488,8 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
     assert(us.all[0].answer == 1 and us.all[0].x == 6 and us.all[0].y == 5);
-    us.all[1].x = 4;
+    us.all[1].x = 5;    # -- it hides in the forest now, and is only seen from the next tile
+    us.all[1].route = path.start(5, 5);
     begin(ptrof(r), ptrof(us));
     for 0..<300 { advance(ptrof(r), ptrof(us), ptrof(gs), ptrof(m), 0.01); }
     assert(not r.running);
@@ -1697,7 +1703,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
             path.Reach reach;
             path.explore(ptrof(reach), ptrof(m), group.travels(ptrof(gs), ptrof(us), i), u^.x, u^.y, u^.move);
             u^.route = path.start(u^.x, u^.y);
-            if path.can_reach(ptrof(reach), x, y) and not chase.used(ptrof(us), x, y, i) then u^.route = path.shortest(ptrof(reach), ptrof(m), x, y);
+            if path.can_reach(ptrof(reach), x, y) and not chase.used(ptrof(us), ptrof(m), x, y, i) then u^.route = path.shortest(ptrof(reach), ptrof(m), x, y);
             if x > 6 { u^.goal = unit.Goal.TILE; u^.mark = {y, x - 5}; }
         }
         begin(ptrof(r), ptrof(us));
@@ -1856,4 +1862,160 @@ proc patrols as (^unit.Unit u, sint ax, sint bx, sint y) {
     begin(ptrof(r), ptrof(again));
     for 0..<500 { advance(ptrof(r), ptrof(again), ptrof(gs), ptrof(m), 0.01); }
     assert(again.all[0].patrols and again.all[0].health > 0);
+}
+
+# -- for the tests: play one round to its end
+proc play as (^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    Round r;
+    begin(ptrof(r), us);
+    for 0..<600 { advance(ptrof(r), us, gs, m, 0.01); }
+    assert(not r.running);
+    group.settle(gs, us);
+}
+
+# test "a hunter finds a hidden enemy in its area, destroys it, and hunts on" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    map.fill(ptrof(m), 10, 8, 1, 1, FOREST);
+    map.fill(ptrof(m), 16, 8, 1, 1, FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    unit.add(ptrof(us), ptrof(m), 16, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].health = 20;
+    us.all[0].hunts = true;
+    us.all[0].hunt = {{13, 8}, 5};
+    sint found = 0;
+    for 1..<12 -> sint n {
+        play(ptrof(us), ptrof(gs), ptrof(m));
+        assert(us.all[0].hunts and us.all[0].health > 0 and us.all[0].left >= 0);
+        if us.all[1].health <= 0 and found == 0 then found = n;
+    }
+    assert(found > 2);    # -- the other forest came first
+    assert(unit.steps(us.all[0].x, us.all[0].y, 13, 8) <= 5);
+}
+
+# test "a hunter does not follow an enemy out of its area" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 40, 16);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 8);
+    unit.add(ptrof(us), ptrof(m), 17, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].hunts = true;
+    us.all[0].hunt = {{10, 8}, 5};
+    for 0..<3 { play(ptrof(us), ptrof(gs), ptrof(m)); }
+    assert(us.all[0].x == 10 and us.all[0].y == 8 and us.all[1].health == 100);
+    us.all[1].x = 15;
+    us.all[1].route = path.start(15, 8);
+    play(ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[0].x == 13 and us.all[1].health < 100);    # -- under return fire it attacks all the same
+}
+
+# test "a group hunts as one" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    map.fill(ptrof(m), 18, 8, 1, 1, FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    unit.add(ptrof(us), ptrof(m), 2, 8);
+    unit.add(ptrof(us), ptrof(m), 3, 9);
+    unit.add(ptrof(us), ptrof(m), 18, 8);
+    us.all[3].side = unit.Side.RED;
+    group.create(ptrof(gs), 1);
+    group.join(ptrof(gs), ptrof(us), 0, 0);
+    group.join(ptrof(gs), ptrof(us), 0, 2);
+    for 0..<3 -> sint i { us.all[i].hunts = true; us.all[i].hunt = {{15, 8}, 5}; }
+    for 0..<10 {
+        play(ptrof(us), ptrof(gs), ptrof(m));
+        assert(gs.all[0].count == 3);
+        for 0..<3 -> sint i {
+            for 0..<i -> sint k { assert(unit.apart(ptrof(us), i, k) > 0); }
+        }
+    }
+    assert(us.all[3].health <= 0 and us.all[0].hunts and us.all[2].hunts);
+    assert(us.all[1].health == 30 and not us.all[1].hunts);    # -- the first strike hit it hard: it gave up
+}
+
+# test "a hunter that is losing falls back and hunts no more" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 10, 8);
+    unit.add(ptrof(us), ptrof(m), 13, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].health = 80;
+    us.all[0].hunts = true;
+    us.all[0].hunt = {{12, 8}, 5};
+    for 0..<3 { play(ptrof(us), ptrof(gs), ptrof(m)); }
+    assert(us.all[0].health > 0 and not us.all[0].hunts and unit.apart(ptrof(us), 0, 1) > 2);
+}
+
+# test "when the enemy hides the hunter goes to where it saw it last, not to where it is" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    map.fill(ptrof(m), 10, 12, 1, 1, FOREST);    # -- where it hides
+    map.fill(ptrof(m), 12, 5, 1, 1, FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 6, 8);
+    unit.add(ptrof(us), ptrof(m), 11, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].hunts = true;
+    us.all[0].hunt = {{10, 8}, 5};
+    hunt.remember(ptrof(us), ptrof(m));
+    us.all[1].x = 10;
+    us.all[1].y = 12;
+    us.all[1].route = path.start(10, 12);
+    us.all[0].left = 3;
+    path.Path p = hunt.way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(us.all[0].hunt.trail and path.last(ptrof(p)).x == 9 and path.last(ptrof(p)).y == 8);
+    us.all[0].x = 11;
+    us.all[0].route = path.start(11, 8);
+    p = hunt.way(ptrof(us), ptrof(gs), ptrof(m), 0);
+    assert(not us.all[0].hunt.trail and p.count > 1);    # -- it is not there: it searches on
+    for 0..<6 { play(ptrof(us), ptrof(gs), ptrof(m)); }
+    assert(us.all[1].health < 100);    # -- and finds it
+}
+
+# test "an enemy that left the area, or was destroyed, leaves no trail" in "hunt" {
+    map.Map m;
+    map.clear(ptrof(m), 40, 16);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 6, 8);
+    unit.add(ptrof(us), ptrof(m), 11, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[0].hunts = true;
+    us.all[0].hunt = {{10, 8}, 5};
+    hunt.remember(ptrof(us), ptrof(m));
+    assert(us.all[0].hunt.trail);
+    us.all[1].x = 20;
+    hunt.remember(ptrof(us), ptrof(m));
+    assert(not us.all[0].hunt.trail);
+    us.all[1].x = 11;
+    hunt.remember(ptrof(us), ptrof(m));
+    us.all[1].health = 0;
+    hunt.remember(ptrof(us), ptrof(m));
+    assert(not us.all[0].hunt.trail);
+}
+
+# test "one that has shot and goes into other cover is hidden again" in "sight" {
+    map.Map m;
+    map.clear(ptrof(m), 30, 16);
+    map.fill(ptrof(m), 10, 8, 3, 1, FOREST);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 3, 8);
+    unit.add(ptrof(us), ptrof(m), 10, 8);
+    us.all[1].side = unit.Side.RED;
+    us.all[1].loud = 2;
+    assert(sight.sees(ptrof(us), ptrof(m), BLUE, 1));
+    us.all[1].route.cells[1] = {11, 8};
+    us.all[1].route.count = 2;
+    play(ptrof(us), ptrof(gs), ptrof(m));
+    assert(us.all[1].x == 11 and not sight.sees(ptrof(us), ptrof(m), BLUE, 1));
 }

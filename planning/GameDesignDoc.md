@@ -84,7 +84,7 @@ no split into passive and active commands. **(Decided)**
 | Chase | chases one enemy and attacks it. It keeps chasing in the next rounds | when it is destroyed, then Hold | built |
 | Guard | stays within 2 tiles of a unit or place, and attacks what threatens it | when cancelled, or what it guards is lost, then Hold | built |
 | Patrol | walks a route back and forth | when told otherwise, or it falls back | built |
-| Hunt | searches an area for enemies, hidden if it can; gathers nearby hunters before it attacks | when cancelled | planned |
+| Hunt | searches an area for enemies and attacks them, hidden if it can | when told otherwise, or it falls back | built |
 
 How moving works:
 - Units pass through friends, and through enemies that cross their way or stand on it. **(Decided)**
@@ -117,7 +117,7 @@ How Tab works **(To test)**:
   or changes an order. A group counts as one. **(Decided)**
 - The map moves when that unit is not on the screen.
 - A green tick marks every unit that has its order. To stay is an order too, and so is Hold. Chase and
-  Guard and Patrol last over the rounds; all others end with the round.
+  Guard, Patrol and Hunt last over the rounds; all others end with the round.
 
 Later: attacks that need no enemy and stay for some time, like flames that block a tile, and attacks that
 cover several tiles. **(Later)**
@@ -154,6 +154,21 @@ How Patrol works **(To test)**:
 - In a group the leader walks the route and the others stay next to it, at the pace of the group. If the
   leader is lost, the next one goes on.
 - A new order or falling back ends it.
+
+How Hunt works **(Decided)**:
+- Select a unit, press U, and click the middle of the area. It covers 5 tiles around it.
+- It goes for the closest enemy it sees in the area and attacks it, whatever its shooting command.
+- With none in sight it searches: everybody on open ground is seen, so it looks into every forest and marsh
+  of the area, the nearest first, from the tile beside it. When all are done it starts again.
+- With nothing to search it waits in the area, in a hiding place if there is one.
+- When the enemy it is after hides, it goes to where it was last seen, and searches on from there.
+- The middle of the area is at most 9 tiles from the unit, 15 for a truck. The area follows the
+  cursor and stops there. A click on the area gives the order; a click outside it ends the choosing.
+- It does not follow an enemy out of the area. That is Chase.
+- Of two ways as short it takes the one through forest or marsh. It makes no detour to hide.
+- A group hunts as one: the leader searches, the others stay next to it, and all attack what it finds.
+- A new order or falling back ends it.
+- Hunters nearby that gather before they attack: left out until this is tried. **(Later)**
 
 ### When do I shoot?
 
@@ -237,7 +252,7 @@ First numbers, to tune by playing:
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
 | Patrol route | up to 12 tiles, a truck 24, shared by all its points |
-| Hunt area | 5 tiles around the chosen point |
+| Hunt area | 5 tiles around the chosen point, set for each kind of unit |
 
 ### Terrain, cover and hiding
 
@@ -259,7 +274,9 @@ First numbers, to tune by playing:
 - A unit in forest or marsh is hidden: the enemy sees it only from the next tile. Diagonal is 2 tiles
   away. What one unit sees, its whole side sees. **(Decided)**
 - What is not seen cannot be targeted or shot. **(Decided)**
-- Shooting, also shooting back, gives a unit away for that round and the next. **(Decided)**
+- Shooting, also shooting back, gives a unit away for that round and the next, or until it moves: one that
+  goes to other ground it can hide in is hidden again. **(To test)**
+- Units do not avoid a tile because a hidden enemy is on it: they cannot know.
 - When a target hides, the chase goes to where it was last seen. If it is not found there, the chase
   ends with a message and the unit holds. **(Decided)**
 - An order onto a tile with a hidden enemy is not refused, as that would give it away. The unit stops
@@ -431,7 +448,7 @@ The game loop comes first, as small as possible.
 | 10 | Terrain: movement and cover | done |
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
-| 13 | Guard, then Patrol, then Hunt | |
+| 13 | Guard, then Patrol, then Hunt | done |
 | 14 | Debug mode, saved maps, developer map editor | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |

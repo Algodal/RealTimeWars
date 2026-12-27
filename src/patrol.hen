@@ -22,12 +22,12 @@ proc look_ahead as (^unit.Beat b, ^map.Map m, path.Kind kind, sint x, sint y) {
     }
 }
 
-# -- the unit that walks the beat for this one: its leader, or itself
+# -- the unit that patrols or hunts for this one: its leader, or itself
 proc head as (^unit.Units us, ^group.Groups gs, sint u) sint {
     sint g = group.group_of(gs, u);
     if g == group.NONE then return u;
     sint first = gs^.all[g].members[0];
-    return us^.all[first].patrols and us^.all[first].health > 0 ? first : u;
+    return (us^.all[first].patrols or us^.all[first].hunts) and us^.all[first].health > 0 ? first : u;
 }
 
 # -- it has no movement left for any tile next to it
@@ -56,8 +56,8 @@ proc blocked as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint x, s
 }
 
 # -- the way to the free tile closest to a place, with the movement it has left. beside:
-# -- not onto the place itself
-proc near as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell to, bool beside) path.Path {
+# -- not onto the place itself. hidden: of ways as short, over ground it can hide on
+proc near as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell to, bool beside, bool hidden) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
     path.Kind kind = group.travels(gs, us, u);
     path.Reach now;    # -- where it can go
@@ -66,18 +66,22 @@ proc near as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell to,
     path.explore(ptrof(far), m, kind, to.x, to.y, path.CANNOT - 1);
     map.Cell best = {me^.x, me^.y};
     sint least = path.CANNOT * 2;
-    if not chase.used(us, me^.x, me^.y, u) and not (beside and me^.x == to.x and me^.y == to.y) then least = far.spent[me^.y][me^.x];
+    if not chase.used(us, m, me^.x, me^.y, u) and not (beside and me^.x == to.x and me^.y == to.y) then least = far.spent[me^.y][me^.x];
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(now), x, y) or chase.used(us, x, y, u) then continue;
+            if not path.can_reach(ptrof(now), x, y) or chase.used(us, m, x, y, u) then continue;
             if beside and x == to.x and y == to.y then continue;
             sint d = far.spent[y][x];
-            if d > least or (d == least and now.spent[y][x] >= now.spent[best.y][best.x]) then continue;
+            if d > least then continue;
+            if d == least {
+                sint more = now.spent[y][x] - now.spent[best.y][best.x];
+                if more > 0 or (more == 0 and not (hidden and path.hides(m, x, y) and not path.hides(m, best.x, best.y))) then continue;
+            }
             least = d;
             best = {x, y};
         }
     }
-    return path.shortest(ptrof(now), m, best.x, best.y);
+    return path.trace(ptrof(now), m, best.x, best.y, hidden);
 }
 
 # -- along the beat from where the unit is, as far as its movement goes. Pushed off it, it
@@ -94,7 +98,7 @@ proc walk as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     if unit.steps(me^.x, me^.y, c.x, c.y) != 1 {
         path.Reach r;
         path.explore(ptrof(r), m, kind, me^.x, me^.y, left);
-        if not path.can_reach(ptrof(r), c.x, c.y) then return near(us, gs, m, u, c, false);
+        if not path.can_reach(ptrof(r), c.x, c.y) then return near(us, gs, m, u, c, false, false);
         p = path.shortest(ptrof(r), m, c.x, c.y);
         left -= r.spent[c.y][c.x];
         step(ptrof(b));
@@ -124,7 +128,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
         path.Path its = lead^.route;
         if lead^.along == 0.0 and not lead^.breaks then its = walk(us, gs, m, first);
         me^.beat = lead^.beat;    # -- to go on with it if the leader is lost
-        return near(us, gs, m, u, path.last(ptrof(its)), true);
+        return near(us, gs, m, u, path.last(ptrof(its)), true, false);
     }
     path.Path p = walk(us, gs, m, u);
     if p.count > 1 then return p;
@@ -136,7 +140,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     return walk(us, gs, m, u);
 }
 
-# export { way; };
+# export { way; head; near; };
 
 # -- for the tests: unit u walks along y, from ax to bx
 proc send as (^unit.Unit u, sint ax, sint bx, sint y) {

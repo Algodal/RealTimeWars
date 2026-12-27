@@ -6,9 +6,10 @@
 # import module "./group" as group;
 
 # -- another unit stands there or is going there
-proc used as (^unit.Units us, sint x, sint y, sint but) bool {
+proc used as (^unit.Units us, ^map.Map m, sint x, sint y, sint but) bool {
     for 0..<us^.count -> sint i {
         if i == but then continue;
+        if not sight.sees(us, m, us^.all[but].side, i) then continue;    # -- it cannot know
         map.Cell end = path.last(ptrof(us^.all[i].route));
         if (us^.all[i].x == x and us^.all[i].y == y) or (end.x == x and end.y == y) then return true;
     }
@@ -26,13 +27,19 @@ proc enough as (^unit.Units us, sint u, bool seen, sint away) bool {
 # -- that brings it closest. The target may move, so ask again on every tile
 proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     ^unit.Unit me = ptrof(us^.all[u]);
-    path.Kind kind = group.travels(gs, us, u);
     path.Path stay = path.start(me^.x, me^.y);
     if me^.chase == unit.NOBODY or me^.left <= 0 then return stay;
     map.Cell foe = me^.seen;    # -- hidden: go to where it was seen last
     bool seen = sight.sees(us, m, me^.side, me^.chase);
     if seen then foe = {us^.all[me^.chase].x, us^.all[me^.chase].y};
-    if enough(us, u, seen, unit.steps(me^.x, me^.y, foe.x, foe.y)) and not used(us, me^.x, me^.y, u) then return stay;
+    return go_for(us, gs, m, u, foe, seen);
+}
+
+# -- the same for an enemy that is on this tile, or was seen there last
+proc go_for as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, map.Cell foe, bool seen) path.Path {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Kind kind = group.travels(gs, us, u);
+    if enough(us, u, seen, unit.steps(me^.x, me^.y, foe.x, foe.y)) and not used(us, m, me^.x, me^.y, u) then return path.start(me^.x, me^.y);
 
     path.Reach near;    # -- where it can go now
     path.Reach far;     # -- how far every tile is from the target
@@ -42,7 +49,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     sint best_far = path.CANNOT;
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(near), x, y) or used(us, x, y, u) then continue;
+            if not path.can_reach(ptrof(near), x, y) or used(us, m, x, y, u) then continue;
             # -- from the target it was the cost of x, y too, but the unit is there already
             sint d = far.spent[y][x];
             if d != path.CANNOT then d -= path.cost(m, kind, x, y);
@@ -64,10 +71,10 @@ proc lost as (^unit.Units us, ^map.Map m, sint u) bool {
 }
 
 # -- its order is over: it stops on the next tile of its route where it can stay
-proc halt as (^unit.Units us, sint u) {
+proc halt as (^unit.Units us, ^map.Map m, sint u) {
     ^path.Path r = ptrof(us^.all[u].route);
     for (us^.all[u].along > 0.0 ? 2 : 1)..<r^.count -> sint n {
-        if used(us, r^.cells[n - 1].x, r^.cells[n - 1].y, u) then continue;
+        if used(us, m, r^.cells[n - 1].x, r^.cells[n - 1].y, u) then continue;
         r^.count = n;
         return;
     }
@@ -83,7 +90,7 @@ proc aside as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     sint cost = path.CANNOT;
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(r), x, y) or used(us, x, y, u) or r.spent[y][x] >= cost then continue;
+            if not path.can_reach(ptrof(r), x, y) or used(us, m, x, y, u) or r.spent[y][x] >= cost then continue;
             cost = r.spent[y][x];
             best = {x, y};
         }
@@ -91,7 +98,7 @@ proc aside as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     return path.shortest(ptrof(r), m, best.x, best.y);
 }
 
-# export { halt; way; used; lost; aside; };
+# export { halt; way; go_for; used; lost; aside; };
 
 # test "it goes to the nearest tile it can shoot from" in "way" {
     map.Map m;
@@ -205,9 +212,22 @@ proc aside as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     us.all[0].route.count = 5;
     for 0..<5 -> sint i { us.all[0].route.cells[i] = {3 + i, 5}; }
     us.all[0].along = 0.5;
-    halt(ptrof(us), 0);
+    halt(ptrof(us), ptrof(m), 0);
     assert(us.all[0].route.count == 3);    # -- not on the other unit
     us.all[0].along = 0.0;
-    halt(ptrof(us), 0);
+    halt(ptrof(us), ptrof(m), 0);
     assert(us.all[0].route.count == 1);
+}
+
+# test "nobody avoids the tile of an enemy it does not see" in "sight" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 10);
+    map.fill(ptrof(m), 9, 5, 1, 1, map.Tile.FOREST);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 3, 5);
+    unit.add(ptrof(us), ptrof(m), 9, 5);
+    us.all[1].side = unit.Side.RED;
+    assert(not used(ptrof(us), ptrof(m), 9, 5, 0));
+    us.all[0].x = 8;
+    assert(used(ptrof(us), ptrof(m), 9, 5, 0));
 }

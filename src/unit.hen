@@ -28,6 +28,19 @@ type Beat as struct {
     [path.MAX_STEPS + 1 bool] points;    # -- the tiles of it the player made a point
 };
 
+sint HUNT_MOST as 8;    # -- how large an area to hunt in can be
+
+# -- where a unit hunts: the tiles up to size from the centre, and which of them it has looked
+# -- into. seen[y][x], with the centre in the middle
+type Hunt as struct {
+    map.Cell centre;
+    sint size;
+    [HUNT_MOST * 2 + 1 [HUNT_MOST * 2 + 1 bool]] seen;
+    sint prey;        # -- the enemy it saw last in the area, as long as it has a trail
+    bool trail;       # -- that enemy hid: go to where it was seen last
+    map.Cell last;    # -- where that was
+};
+
 type Unit as struct {
     sint x, y;        # -- the tile it is on
     sint move;        # -- how far it goes in a round
@@ -53,6 +66,8 @@ type Unit as struct {
     map.Cell place;
     bool patrols;     # -- it walks a beat. Lasts over the rounds
     Beat beat;
+    bool hunts;       # -- it clears an area. Lasts over the rounds
+    Hunt hunt;
     bool ordered;     # -- the player gave it an order for the next round, to stay included
     Goal goal;        # -- what to attack at the end of its move. For one round, one attack
     sint prey;        # -- that enemy
@@ -147,7 +162,7 @@ proc calm as (^Units us, r032 dt) {
     }
 }
 
-# export { steps; apart; hits; ready; Goal; Side; Fire; Losing; Says; Beat; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
+# export { steps; apart; hits; ready; Goal; Side; Fire; Losing; Says; Beat; HUNT_MOST; Hunt; calm; MAX_UNITS; NOBODY; Unit; Units; add; become; unit_at; };
 
 # test "a unit is found on its tile and nowhere else" in "unit" {
     map.Map m;

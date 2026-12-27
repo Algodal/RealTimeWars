@@ -59,7 +59,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     if not me^.guards or me^.left <= 0 then return stay;
     map.Cell c = centre(us, u);
     sint foe = threat(us, m, u);
-    bool crowded = chase.used(us, me^.x, me^.y, u);
+    bool crowded = chase.used(us, m, me^.x, me^.y, u);
     if not crowded and wants(us, u, c, foe, me^.x, me^.y, 0) == 0 then return stay;
 
     path.Kind kind = group.travels(gs, us, u);
@@ -72,7 +72,7 @@ proc way as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) path.Path {
     if not crowded then least = wants(us, u, c, foe, me^.x, me^.y, back.spent[me^.y][me^.x]);
     for 0..<m^.rows -> sint y {
         for 0..<m^.cols -> sint x {
-            if not path.can_reach(ptrof(near), x, y) or chase.used(us, x, y, u) then continue;
+            if not path.can_reach(ptrof(near), x, y) or chase.used(us, m, x, y, u) then continue;
             sint far = wants(us, u, c, foe, x, y, back.spent[y][x]);
             if far > least then continue;
             if far == least {

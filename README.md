@@ -44,7 +44,7 @@ to the test list in `CMakeLists.txt`.
 | Shift + left click lit tiles | fix the route up to that tile and draw on from there; the last tile is the one where the movement runs out |
 | Esc | undo the last choice: what to attack, where to go (each fixed tile), the selection. Closes a menu first |
 | Backspace | cancel all of it at once: the unit loses its order and is let go |
-| Right click a unit | its menu: move, attack, hold, guard, patrol, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
+| Right click a unit | its menu: move, attack, hold, guard, patrol, hunt, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
 | Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
 | F | choose what to attack from where the unit is, without moving |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
@@ -52,6 +52,7 @@ to the test list in `CMakeLists.txt`.
 | Ctrl + left click a member | make another member of the selected group the active unit |
 | H | hold: take back the order of the unit and its group |
 | T, then left click | guard: a unit of yours, or a tile. Esc cancels |
+| U, then left click | hunt: clear the area around that tile of enemies, up to 9 tiles away, 15 for a truck. Esc cancels |
 | P, then left clicks | patrol there and back through one point or more, 12 tiles in all, 24 for a truck. The way follows the cursor; Shift and left click fixes a bend without a point. Click the last point again to finish; Esc takes back a point or bend |
 | 1, 2 | when it shoots: return fire, shoot on sight |
 | 3, 4 | when it is losing: fall back, fight to the end |

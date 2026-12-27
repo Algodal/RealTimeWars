@@ -5,6 +5,7 @@
 # import module "./sight" as sight;
 # import module "./group" as group;
 # import module "./guard" as guard;
+# import module "./hunt" as hunt;
 
 sint NEVER as 9999;    # -- shots, for a target that cannot be hurt
 
@@ -26,13 +27,13 @@ proc can_hit as (^unit.Units us, ^map.Map m, sint u, sint foe) bool {
 }
 
 # -- and its command allows it. Under return fire that is an enemy next to it, one near
-# -- what it guards, or one that has attacked a member of its group. now: those that attack at this moment;
+# -- what it guards or in the area it hunts in, or one that has attacked a member of its group. now: those that attack at this moment;
 # -- they do not count yet, or it would matter who comes first in the list
 proc may_attack as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint foe, ^[unit.MAX_UNITS bool] now) bool {
     ^unit.Unit me = ptrof(us^.all[u]);
     if me^.slips or not can_hit(us, m, u, foe) then return false;
     if me^.broke and me^.losing == unit.Losing.FALL_BACK then return false;    # -- it only wants to get away
-    if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR or guard.threatens(us, u, foe) then return true;
+    if me^.fire == unit.Fire.ON_SIGHT or me^.chase == foe or unit.apart(us, u, foe) <= rules.NEAR or guard.threatens(us, u, foe) or hunt.wants(us, u, foe) then return true;
     sint victim = us^.all[foe].target;
     return victim != unit.NOBODY and not now^[foe] and group.together(gs, u, victim);
 }
