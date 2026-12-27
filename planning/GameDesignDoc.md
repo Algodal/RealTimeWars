@@ -140,9 +140,13 @@ How Guard works **(Decided)**:
 - Losing and falling back ends it. When what it guards is destroyed, it says so and holds.
 
 How Patrol works **(To test)**:
-- Select a unit, press P, and click up to 4 points, 12 tiles in all. The route starts where the unit
-  stands. Click the last point again to finish; the last point or tile allowed finishes by itself.
-- Esc takes back a point, Backspace everything.
+- Select a unit, press P, and click one point or more. The route starts where the unit stands. Click the
+  last point again to finish; with no tiles left it finishes by itself.
+- The whole route has 12 tiles, and its points share them. Tiles are counted, not movement, and the
+  number left is shown at the cursor. **(Decided)**
+- The route follows the cursor exactly. Shift and click fixes a bend without making a point.
+  **(Decided)**
+- Esc takes back a point or bend, Backspace everything.
 - It walks there and back, round after round, with its normal movement. It can turn round within a round.
 - It attacks what its shooting command allows, one attack a round, and does not chase.
 - Pushed off its route, it goes back to it and on in the same direction.
@@ -231,7 +235,7 @@ First numbers, to tune by playing:
 | Cover | 10% less damage a point: plains and road 0, marsh 1, forest 2, mountain 4 |
 | Losing | health 30 or less |
 | Guard | stays within 2 tiles; reacts to enemies within 4 tiles of what it guards |
-| Patrol route | up to 12 tiles, 4 points |
+| Patrol route | up to 12 tiles, shared by all its points |
 | Hunt area | 5 tiles around the chosen point |
 
 ### Terrain, cover and hiding

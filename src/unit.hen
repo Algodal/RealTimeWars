@@ -25,6 +25,7 @@ type Beat as struct {
     path.Path way;
     sint aim;         # -- the tile of it to go to next
     bool home;        # -- on the way back
+    [rules.PATROL_TILES + 1 bool] points;    # -- the tiles of it the player made a point
 };
 
 type Unit as struct {

@@ -6,7 +6,9 @@ sint MAX_STEPS  as 32;
 sint CANNOT     as rules.NO;     # -- the cost of a tile that cannot be entered
 
 # -- how it travels decides what every tile costs
-type Kind as enum { INFANTRY, TRUCK, CONVOY };    # -- CONVOY: a truck that keeps pace with infantry
+# -- CONVOY: a truck that keeps pace with infantry. The last two only count tiles: 1 for
+# -- each that infantry, or a truck, can enter
+type Kind as enum { INFANTRY, TRUCK, CONVOY, FOOT_TILES, TRUCK_TILES };
 
 # -- a route: cells[0] is where the unit stands, cells[count - 1] where it ends
 type Path as struct {
@@ -32,6 +34,8 @@ proc last as (^Path p) map.Cell then return p^.cells[p^.count - 1];
 proc cost as (^map.Map m, Kind k, sint x, sint y) sint {
     rules.Ground g = rules.ground[sint(map.tile_at(m, x, y))];
     if k == Kind.TRUCK then return g.truck;
+    if k == Kind.FOOT_TILES then return g.infantry == rules.NO ? rules.NO : 1;
+    if k == Kind.TRUCK_TILES then return g.truck == rules.NO ? rules.NO : 1;
     if k == Kind.CONVOY {
         # -- the part of its movement that infantry needs of its own, if that is more
         sint walk = g.infantry * rules.TRUCK_MOVE / rules.INFANTRY_MOVE;
@@ -39,6 +43,9 @@ proc cost as (^map.Map m, Kind k, sint x, sint y) sint {
     }
     return g.infantry;
 }
+
+# -- to measure a way in tiles, for a unit that travels like this
+proc in_tiles as (Kind k) Kind then return k == Kind.INFANTRY ? Kind.FOOT_TILES : Kind.TRUCK_TILES;
 
 # -- the cost of the whole route
 proc length as (^Path p, ^map.Map m, Kind k) sint {
@@ -164,7 +171,7 @@ proc follow as (^Path p, ^Reach r, ^map.Map m, Kind k, sint move, sint x, sint y
     }
 }
 
-# export { Kind; nowhere; CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
+# export { Kind; in_tiles; nowhere; CANNOT; cost; MAX_STEPS; Path; Reach; start; last; length; has; join; drop_first; explore; explore_past; can_reach; shortest; follow; };
 
 # test "a unit reaches a diamond of tiles" in "reach" {
     map.Map m;

@@ -475,36 +475,50 @@ proc draw_way as (^sdl.Renderer ren, ^path.Path p, view.View v) {
     }
 }
 
-# -- where our units patrol, in green with a dot at both ends. While choosing: the tiles the
-# -- next point can be on, the points so far, and the way to the cursor
-proc draw_patrols as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v, map.Cell hover) {
+# -- the points of a patrol, and where it starts
+proc draw_points as (^sdl.Renderer ren, ^unit.Beat b, view.View v) {
+    for 0..<b^.way.count -> sint i {
+        if i == 0 or b^.points[i] then draw_mark(ren, b^.way.cells[i], v);
+    }
+}
+
+# -- where our units patrol, in green. While choosing: the tiles the way can still go to, the
+# -- fixed part of it, and the part that follows the cursor
+proc draw_patrols as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, view.View v) {
     if o^.active and o^.choosing and o^.marking {
         sdl.SetRenderDrawColor(ren, 60, 220, 170, 95);
         for 0..<m^.rows -> sint y {
             for 0..<m^.cols -> sint x {
-                path.Path p = order.leg(o, m, x, y);
-                if p.count < 2 then continue;
+                if not path.can_reach(ptrof(o^.roam), x, y) then continue;
                 sdl.FRect t = {view.left_of(v, x), view.top_of(v, y), v.tile - GAP, v.tile - GAP};
                 sdl.RenderFillRect(ren, ptrof(t));
             }
         }
         sdl.SetRenderDrawColor(ren, 20, 110, 80, 255);
-        draw_way(ren, ptrof(o^.beat), v);
-        path.Path on = order.leg(o, m, hover.x, hover.y);
-        draw_way(ren, ptrof(on), v);
-        for 1..<o^.marks + 1 -> sint i {
-            sint n = i < o^.marks ? o^.ends[i] : o^.beat.count;
-            draw_mark(ren, o^.beat.cells[n - 1], v);
-        }
+        draw_way(ren, ptrof(o^.beat.way), v);
+        draw_way(ren, ptrof(o^.tail), v);
+        draw_points(ren, ptrof(o^.beat), v);
     }
     for 0..<us^.count -> sint i {
         ^unit.Unit u = ptrof(us^.all[i]);
         if not u^.patrols or u^.side != o^.side then continue;
         sdl.SetRenderDrawColor(ren, 20, 110, 80, 255);
         draw_way(ren, ptrof(u^.beat.way), v);
-        draw_mark(ren, u^.beat.way.cells[0], v);
-        draw_mark(ren, path.last(ptrof(u^.beat.way)), v);
+        draw_points(ren, ptrof(u^.beat), v);
     }
+}
+
+# -- over the end of the way being drawn: how many tiles are left
+proc draw_left as (^sdl.Renderer ren, ^order.Orders o, view.View v) {
+    if not o^.active or not o^.choosing or not o^.marking then return;
+    map.Cell c = path.last(ptrof(o^.tail));
+    r032 x = view.left_of(v, c.x) + v.tile / 2.0;
+    r032 y = view.top_of(v, c.y);
+    sdl.SetRenderDrawColor(ren, 20, 110, 80, 255);
+    sign(ren, x, y, 124.0);
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    sdl.RenderDebugTextFormat(ren, (x - 56.0) / 2.0, (y - 11.0) / 2.0, @(.direct) ptrof("%2d left" 0), order.beat_left(o) + 1 - o^.tail.count);
+    sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
 proc draw_mark as (^sdl.Renderer ren, map.Cell c, view.View v) {
@@ -631,7 +645,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     if o^.active and not o^.given and not o^.choosing then draw_reach(ren, m, us, o, gs, v);
     draw_range(ren, m, us, o, v);
     draw_guards(ren, m, us, o, v, hover);
-    draw_patrols(ren, m, us, o, v, hover);
+    draw_patrols(ren, m, us, o, v);
     # -- orders already given are pale; the arrow being drawn is bright
     for 0..<us^.count -> sint i {
         if not sight.sees(us, m, o^.side, i) then continue;
@@ -660,6 +674,7 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
     draw_shots(ren, us, v);
     draw_blasts(ren, us, v);
     draw_alerts(ren, m, us, o, v);
+    draw_left(ren, o, v);
 }
 
 # -- what lies on top of the map

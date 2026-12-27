@@ -45,8 +45,7 @@ sint GUARD_NEAR as 2;         # -- how far away the guard may be
 sint GUARD_SEES as 4;         # -- an enemy this near is attacked
 
 # -- patrolling
-sint PATROL_TILES  as 12;     # -- how long the way is, from where the unit stands to its far end
-sint PATROL_POINTS as 4;      # -- points clicked at most
+sint PATROL_TILES as 12;      # -- how long the way is, from where the unit stands to its far end
 
 # -- hiding
 sint SEEN_FROM  as 1;         # -- a hidden unit is seen from this many tiles away
@@ -61,7 +60,7 @@ sint GROUP_APART as 2;        # -- tiles between a member and the next
 
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; PATROL_TILES; PATROL_POINTS; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; PATROL_TILES; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }
