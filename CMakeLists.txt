@@ -5,7 +5,7 @@ project(RTW VERSION 0.1.0 LANGUAGES NONE)
 
 # --- Hen toolchain ------------------------------------------------------------
 # HEN_ROOT: an unpacked Hen package (bin/henc.exe, bin/heni.exe, share/cmake/Hen).
-set(HEN_ROOT "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.4.2-windows-x64-release"
+set(HEN_ROOT "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.4.3-windows-x64-release"
     CACHE PATH "Unpacked Hen package")
 # a new HEN_ROOT: find henc and heni in it again
 string(FIND "${HENC}" "${HEN_ROOT}/" _in_root)
