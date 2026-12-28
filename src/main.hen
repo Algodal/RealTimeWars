@@ -22,6 +22,10 @@
 # import module "./edit_screen" as edit_screen;
 # import module "./file_window" as file_window;
 
+# -- the debug tools: the same, with --define=DEBUG_TOOLS
+# import module "./tools" as tools;
+# import module "./tools_screen" as tools_screen;
+
 # -- the game is drawn at this size, then scaled to any window in the same shape
 sint SCREEN_W as 1920;
 sint SCREEN_H as 1080;
@@ -104,6 +108,7 @@ proc set_up as () {
     groups = {};
     game = {};
     popup = {};
+    # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     unit.Side side = orders.side;
     orders = {};
     orders.side = side;
@@ -269,6 +274,67 @@ proc move_side as (editor.Edge edge, bool more) {
     if edge == editor.Edge.TOP then camera.y -= camera.tile * lines;
 }
 
+# -- ---- the debug tools -------------------------------------------------------
+tools.Tools kit;
+
+# -- a key in the game. True: it was for the tools, the game does not get it
+proc kit_key as (^sdl.Event e) bool {
+    var k = e^.key.key;
+    if k == sdl.SDLK_F2 {
+        if game.running then return true;
+        popup.open = false;
+        order.let_go(ptrof(orders));
+        if orders.side == unit.Side.BLUE { orders.side = RED; } else { orders.side = BLUE; }
+        return true;
+    }
+    if k == sdl.SDLK_F4 { popup.open = false; tools.show(ptrof(kit), not kit.open); return true; }
+    if not kit.open then return false;
+    if k >= sdl.SDLK_1 and k <= sdl.SDLK_9 { take_tool(@(.trust) cast(k - sdl.SDLK_1)); return true; }
+    if not tools.busy(ptrof(kit)) then return false;
+    if k == sdl.SDLK_ESCAPE {
+        if popup.open { popup.open = false; } else { tools.back(ptrof(kit)); }
+        return true;
+    }
+    if k == sdl.SDLK_Z and (held.ctrl_l or held.ctrl_r) {
+        if not game.running then tools.undo(ptrof(kit), ptrof(units), ptrof(groups));
+        return true;
+    }
+    return k != sdl.SDLK_SPACE and k != sdl.SDLK_F5 and k != sdl.SDLK_F11;
+}
+
+proc take_tool as (tools.Tool t) {
+    popup.open = false;
+    order.let_go(ptrof(orders));
+    tools.choose(ptrof(kit), t);
+}
+
+# -- the left button. True: it was for the tools
+proc kit_press as (r032 px, r032 py) bool {
+    if kit.open and tools_screen.in_panel(px, py) {
+        sint t = tools_screen.tool_at(px, py);
+        if t != -1 then take_tool(@(.trust) cast(t));
+        return true;
+    }
+    if not tools.busy(ptrof(kit)) then return false;
+    map.Cell c = view.cell_at(camera, px, py);
+    if not game.running then tools.use(ptrof(kit), ptrof(units), ptrof(groups), ptrof(field), c.x, c.y, held.shift_l or held.shift_r);
+    return true;
+}
+
+proc kit_release as (r032 px, r032 py) {
+    if editing or game.running or tools_screen.in_panel(px, py) then return;
+    map.Cell c = view.cell_at(camera, px, py);
+    tools.drop(ptrof(kit), ptrof(units), ptrof(groups), ptrof(field), c.x, c.y);
+}
+
+# -- how much of the screen's right side the map keeps free: the panel of the tools is there
+proc tool_room as () r032 {
+    # run if declareof(DEBUG_TOOLS) { return kit.open and not editing ? tools_screen.SIDE : 0.0; } else { return 0.0; }
+}
+
+# -- how wide the map can be on the screen
+proc map_room as () r032 then return SCREEN_W - side_room() - tool_room();
+
 # -- how much of the screen's left side the map keeps free: the editor's panel is there
 proc side_room as () r032 {
     # run if declareof(EDITOR) { return editing ? edit_screen.SIDE : 0.0; } else { return 0.0; }
@@ -283,7 +349,7 @@ proc shown_map as () ^map.Map {
 proc stay as (view.View v) view.View {
     ^map.Map m = shown_map();
     v.x -= side_room();
-    v = view.keep_in(v, m^.cols, m^.rows, SCREEN_W - side_room(), SCREEN_H);
+    v = view.keep_in(v, m^.cols, m^.rows, map_room(), SCREEN_H);
     v.x += side_room();
     return v;
 }
@@ -362,6 +428,7 @@ proc do_tile as (^sdl.Window win, menu.Item it, map.Cell c, sint foe) {
 proc play as () {
     popup.open = false;
     order.let_go(ptrof(orders));
+    # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     round.begin(ptrof(game), ptrof(units));
 }
 
@@ -398,7 +465,7 @@ proc select_next as (sint step) {
     sint u = order.after(ptrof(orders), ptrof(units), ptrof(groups), step);
     if u == unit.NOBODY then return;
     order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), u);
-    camera = view.reveal(camera, units.all[u].x, units.all[u].y, SCREEN_W, SCREEN_H);
+    camera = view.reveal(camera, units.all[u].x, units.all[u].y, SCREEN_W - tool_room(), SCREEN_H);
     camera = stay(camera);
 }
 
@@ -461,6 +528,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if k == sdl.SDLK_RCTRL then held.ctrl_r = down;
     if not down or e^.key.repeat then return;
     # run if declareof(EDITOR) { if desk_key(win, e) then return; }
+    # run if declareof(DEBUG_TOOLS) { if kit_key(e) then return; }
 
     if k == sdl.SDLK_ESCAPE or (k == sdl.SDLK_Z and (held.ctrl_l or held.ctrl_r)) then undo();
     if not game.running {
@@ -482,12 +550,6 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_2 then choose(ON_SIGHT);
         if k == sdl.SDLK_3 then choose_losing(FALL_BACK);
         if k == sdl.SDLK_4 then choose_losing(FIGHT);
-        # -- for testing, while no enemy thinks for itself: command the other side
-        if k == sdl.SDLK_F2 {
-            popup.open = false;
-            order.let_go(ptrof(orders));
-            if orders.side == unit.Side.BLUE { orders.side = RED; } else { orders.side = BLUE; }
-        }
         if k == sdl.SDLK_TAB then select_next(held.shift_l or held.shift_r ? -1 : 1);
     }
     if k == sdl.SDLK_SPACE and not game.running then play();
@@ -513,11 +575,15 @@ proc on_press as (^sdl.Window win, ^sdl.Event e) {
         if i != -1 {
             if not popup.items[i].on then return;    # -- grey: nothing happens
             popup.open = false;
+            # run if declareof(DEBUG_TOOLS) { if tools.busy(ptrof(kit)) and popup.unit != unit.NOBODY then take_tool(ORDERS); }
             if popup.unit != unit.NOBODY { do_item(popup.items[i], popup.unit); }
             else { do_tile(win, popup.items[i], popup.cell, popup.foe); }
         }
         popup.open = false;
         return;
+    }
+    # run if declareof(DEBUG_TOOLS) {
+        if e^.button.button == sdl.BUTTON_LEFT and kit_press(e^.button.x, e^.button.y) then return;
     }
     if game.running then return;
     sint u = unit.unit_at(ptrof(units), c.x, c.y);
@@ -544,6 +610,7 @@ proc on_motion as (^sdl.Event e) {
     # run if declareof(EDITOR) {
         if editing { editor.drag(ptrof(desk), ptrof(sheet), c.x, c.y); return; }
     }
+    # run if declareof(DEBUG_TOOLS) { if tools.busy(ptrof(kit)) then return; }
     order.hover(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), c.x, c.y);
 }
 
@@ -562,9 +629,10 @@ proc on_event as (^sdl.Window win, ^sdl.Event e) {
     if t == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_UP) {
         if e^.button.button == sdl.BUTTON_MIDDLE then held.drag = false;
         # run if declareof(EDITOR) { if e^.button.button == sdl.BUTTON_LEFT then editor.release(ptrof(desk)); }
+        # run if declareof(DEBUG_TOOLS) { if e^.button.button == sdl.BUTTON_LEFT then kit_release(e^.button.x, e^.button.y); }
     }
     if t == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
-        r032 smallest = view.farthest(shown_map()^.cols, shown_map()^.rows, SCREEN_W - side_room(), SCREEN_H);
+        r032 smallest = view.farthest(shown_map()^.cols, shown_map()^.rows, map_room(), SCREEN_H);
         camera = view.zoom(camera, e^.wheel.y, e^.wheel.mouse_x, e^.wheel.mouse_y, smallest);
     }
     camera = stay(camera);
@@ -597,6 +665,11 @@ proc show as (^sdl.Renderer ren) {
         }
     }
     draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, under, not game.running);
+    # run if declareof(DEBUG_TOOLS) {
+        bool ready = not game.running and not popup.open and not tools_screen.in_panel(mouse_x, mouse_y);
+        tools_screen.show_map(ren, ptrof(kit), ptrof(field), ptrof(units), orders.side, camera, under, ready);
+        tools_screen.show_panel(ren, ptrof(kit), mouse_x, mouse_y);
+    }
     draw.panels(ren, ptrof(field), under, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
 }
 

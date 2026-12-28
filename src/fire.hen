@@ -37,8 +37,7 @@ proc say as (^unit.Unit u, unit.Says what) {
     u^.alert = rules.ALERT;
 }
 
-# -- all of it at once. Nobody chases or guards a unit that is
-# -- destroyed
+# -- all of it at once
 proc hurt as (^unit.Units us, ^map.Map m, ^[unit.MAX_UNITS sint] harms) {
     for 0..<us^.count -> sint i {
         if harms^[i] == 0 then continue;
@@ -47,18 +46,22 @@ proc hurt as (^unit.Units us, ^map.Map m, ^[unit.MAX_UNITS sint] harms) {
         u^.landing = rules.SHOT_TIME;
         u^.hit = true;
         harms^[i] = 0;
-        if u^.health > 0 then continue;
-        for 0..<us^.count -> sint k {
-            if us^.all[k].goal == unit.Goal.FOE and us^.all[k].prey == i {
-                us^.all[k].goal = unit.Goal.NONE;
-                if us^.all[k].health > 0 then say(ptrof(us^.all[k]), LOST);
-            }
-            if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, m, k); }
-            if not us^.all[k].guards or us^.all[k].ward != i then continue;
-            us^.all[k].guards = false;
-            chase.halt(us, m, k);
-            say(ptrof(us^.all[k]), LOST);
+        if u^.health <= 0 then lose(us, m, i);
+    }
+}
+
+# -- unit i is destroyed: nobody chases, guards or is to attack it any more
+proc lose as (^unit.Units us, ^map.Map m, sint i) {
+    for 0..<us^.count -> sint k {
+        if us^.all[k].goal == unit.Goal.FOE and us^.all[k].prey == i {
+            us^.all[k].goal = unit.Goal.NONE;
+            if us^.all[k].health > 0 then say(ptrof(us^.all[k]), LOST);
         }
+        if us^.all[k].chase == i { us^.all[k].chase = unit.NOBODY; chase.halt(us, m, k); }
+        if not us^.all[k].guards or us^.all[k].ward != i then continue;
+        us^.all[k].guards = false;
+        chase.halt(us, m, k);
+        say(ptrof(us^.all[k]), LOST);
     }
 }
 
@@ -132,7 +135,7 @@ proc waste as (^unit.Units us) bool {
     return any;
 }
 
-# export { choose; begin; shoot; waste; };
+# export { lose; choose; begin; shoot; waste; };
 
 # test "shoot on sight: it attacks in range, and the other shoots back" in "fire" {
     map.Map m;

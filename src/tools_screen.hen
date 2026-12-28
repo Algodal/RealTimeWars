@@ -1,0 +1,109 @@
+# -- What the debug tools show: their panel, and all units while one of them is used. Only
+# -- in debug builds.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./view" as view;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./tools" as tools;
+# import module "./draw" as draw;
+
+r032 WIDTH  as 376.0;
+r032 SIDE   as 408.0;    # -- the panel and some room: the map ends before it
+r032 LEFT   as 1920.0 - 16.0 - WIDTH;    # -- on the right of the screen, main.SCREEN_W wide
+r032 TOP    as 16.0;
+r032 HEIGHT as 46.0;     # -- of one tool
+r032 HEAD   as 64.0;     # -- of the title above them
+r032 FOOT   as 176.0;    # -- of the help below them
+
+proc in_panel as (r032 px, r032 py) bool {
+    return px >= LEFT and px < LEFT + WIDTH and py >= TOP and py < TOP + HEAD + HEIGHT * tools.TOOLS + FOOT;
+}
+
+# -- the tool at this place of the screen, or -1
+proc tool_at as (r032 px, r032 py) sint {
+    if not in_panel(px, py) or py < TOP + HEAD then return -1;
+    for 0..<tools.TOOLS -> sint i {
+        if py < TOP + HEAD + HEIGHT * (i + 1) then return i;
+    }
+    return -1;
+}
+
+# -- while a tool is used: the enemies that hide too, the tile the tool is on, red when it does
+# -- nothing there, and the unit that is carried
+proc show_map as (^sdl.Renderer ren, ^tools.Tools t, ^map.Map m, ^unit.Units us, unit.Side side, view.View v, map.Cell hover, bool ready) {
+    if not tools.busy(t) then return;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.gone or sight.sees(us, m, side, i) then continue;
+        r032 x = view.left_of(v, u^.x) + v.tile * 0.5;
+        r032 y = view.top_of(v, u^.y) + v.tile * 0.5;
+        sdl.FColor c = draw.side_colour(u^.side);
+        c.a = 0.5;
+        draw.shape(ren, u^.kind, x, y, v.tile * 0.34, c);
+        draw.draw_strength(ren, x, y, v.tile, u^.shown);
+    }
+    if not ready or not map.inside(m, hover.x, hover.y) then return;
+    if t^.carries {
+        ^unit.Unit u = ptrof(us^.all[t^.carried]);
+        fill(ren, v, {u^.x, u^.y}, 255, 255, 200);
+        sdl.FColor c = draw.side_colour(u^.side);
+        c.a = 0.6;
+        draw.shape(ren, u^.kind, view.left_of(v, hover.x) + v.tile * 0.5, view.top_of(v, hover.y) + v.tile * 0.5, v.tile * 0.34, c);
+    }
+    if tools.fits(t, us, m, hover.x, hover.y) { fill(ren, v, hover, 255, 255, 200); } else { fill(ren, v, hover, 235, 40, 30); }
+}
+
+proc fill as (^sdl.Renderer ren, view.View v, map.Cell c, u008 r, u008 g, u008 b) {
+    sdl.SetRenderDrawColor(ren, r, g, b, 110);
+    sdl.FRect t = {view.left_of(v, c.x), view.top_of(v, c.y), v.tile, v.tile};
+    sdl.RenderFillRect(ren, ptrof(t));
+}
+
+proc show_panel as (^sdl.Renderer ren, ^tools.Tools t, r032 mx, r032 my) {
+    if not t^.open then return;
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 235);
+    sdl.FRect back = {LEFT, TOP, WIDTH, HEAD + HEIGHT * tools.TOOLS + FOOT};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    draw.text(ren, LEFT + 16.0, TOP + 20.0, 3.0, @(.direct) ptrof("Debug tools" 0));
+    sint under = tool_at(mx, my);
+    for 0..<tools.TOOLS -> sint i {
+        tools.Tool it = @(.trust) cast(i);
+        r032 y = TOP + HEAD + HEIGHT * i;
+        bool chosen = it == t^.tool;
+        if chosen or i == under {
+            sdl.SetRenderDrawColor(ren, 50, 60, 75, 255);
+            if chosen then sdl.SetRenderDrawColor(ren, 50, 110, 190, 255);
+            sdl.FRect bar = {LEFT, y, WIDTH, HEIGHT};
+            sdl.RenderFillRect(ren, ptrof(bar));
+        }
+        if tools.adds(it) then draw.shape(ren, tools.kind_of(it), LEFT + 36.0, y + 23.0, 17.0, draw.side_colour(tools.side_of(it)));
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        r032 tx = LEFT + 72.0;
+        r032 ty = y + 15.0;
+        if it == tools.Tool.ORDERS then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Give orders" 0));
+        if it == tools.Tool.MOVE   then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Move unit" 0));
+        if it == tools.Tool.REMOVE then draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Remove unit" 0));
+        if tools.adds(it) {
+            if tools.kind_of(it) == path.Kind.TRUCK { draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Add truck" 0)); }
+            else { draw.text(ren, tx, ty, 2.0, @(.direct) ptrof("Add infantry" 0)); }
+        }
+        sdl.SetRenderScale(ren, 2.0, 2.0);
+        if it == tools.Tool.HEAL   then sdl.RenderDebugTextFormat(ren, tx / 2.0, ty / 2.0, @(.direct) ptrof("Heal %d" 0), rules.TOOL_STEP);
+        if it == tools.Tool.DAMAGE then sdl.RenderDebugTextFormat(ren, tx / 2.0, ty / 2.0, @(.direct) ptrof("Damage %d" 0), rules.TOOL_STEP);
+        sdl.RenderDebugTextFormat(ren, (LEFT + WIDTH - 32.0) / 2.0, ty / 2.0, @(.direct) ptrof("%d" 0), i + 1);
+        sdl.SetRenderScale(ren, 1.0, 1.0);
+    }
+    r032 y = TOP + HEAD + HEIGHT * tools.TOOLS + 18.0;
+    sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
+    draw.text(ren, LEFT + 16.0, y,         2.0, @(.direct) ptrof("All health   Shift" 0));
+    draw.text(ren, LEFT + 16.0, y + 26.0,  2.0, @(.direct) ptrof("Undo         Ctrl+Z" 0));
+    draw.text(ren, LEFT + 16.0, y + 52.0,  2.0, @(.direct) ptrof("Give orders  Esc" 0));
+    draw.text(ren, LEFT + 16.0, y + 78.0,  2.0, @(.direct) ptrof("Other side   F2" 0));
+    draw.text(ren, LEFT + 16.0, y + 104.0, 2.0, @(.direct) ptrof("Close        F4" 0));
+}
+
+# export { SIDE; in_panel; tool_at; show_map; show_panel; };
