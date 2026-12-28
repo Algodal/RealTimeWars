@@ -10,6 +10,7 @@
 # import module "./round" as round;
 # import module "./group" as group;
 # import module "./menu" as menu;
+# import module "./result" as result;
 # import module "./cover" as cover;
 # import module "./guard" as guard;
 
@@ -721,4 +722,44 @@ proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^
     draw_menu(ren, n, us, mx, my);
 }
 
-# export { begin; board; panels; draw_map; draw_tile; draw_strength; shape; side_colour; text; };
+# -- who won, and what to do now
+proc draw_result as (^sdl.Renderer ren, ^result.Result r, ^unit.Units us, sint rounds, r032 mx, r032 my) {
+    if not r^.open then return;
+    r032 middle = result.LEFT + result.WIDTH / 2.0;
+    sdl.FColor c = {0.55, 0.57, 0.60, 1.0};
+    if r^.outcome == result.Outcome.BLUE then c = side_colour(BLUE);
+    if r^.outcome == result.Outcome.RED then c = side_colour(RED);
+    sdl.SetRenderDrawColor(ren, 20, 24, 30, 240);
+    sdl.FRect back = {result.LEFT, result.TOP, result.WIDTH, result.HEIGHT};
+    sdl.RenderFillRect(ren, ptrof(back));
+    sdl.SetRenderDrawColorFloat(ren, c.r, c.g, c.b, 1.0);
+    sdl.FRect head = {result.LEFT, result.TOP, result.WIDTH, 96.0};
+    sdl.RenderFillRect(ren, ptrof(head));
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    if r^.outcome == result.Outcome.BLUE then word(ren, middle, result.TOP + 28.0, 5.0, 9, @(.direct) ptrof("Blue wins" 0));
+    if r^.outcome == result.Outcome.RED  then word(ren, middle, result.TOP + 28.0, 5.0, 8, @(.direct) ptrof("Red wins" 0));
+    if r^.outcome == result.Outcome.DRAW then word(ren, middle, result.TOP + 28.0, 5.0, 4, @(.direct) ptrof("Draw" 0));
+    r032 x = result.LEFT + 24.0;
+    sdl.SetRenderDrawColor(ren, 190, 200, 210, 255);
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    sdl.RenderDebugTextFormat(ren, x / 2.0, (result.TOP + 116.0) / 2.0, @(.direct) ptrof("Rounds played  %d" 0), rounds);
+    sdl.RenderDebugTextFormat(ren, x / 2.0, (result.TOP + 144.0) / 2.0, @(.direct) ptrof("Units left     blue %d, red %d" 0), result.left(us, BLUE), result.left(us, RED));
+    sdl.SetRenderScale(ren, 1.0, 1.0);
+    sint under = result.button_at(mx, my);
+    for 0..<result.COUNT -> sint i {
+        r032 y = result.BUTTONS + result.BUTTON * i;
+        if i == under {
+            sdl.SetRenderDrawColor(ren, 50, 110, 190, 255);
+            sdl.FRect bar = {result.LEFT, y, result.WIDTH, result.BUTTON};
+            sdl.RenderFillRect(ren, ptrof(bar));
+        }
+        sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+        y += 14.0;
+        r032 key = result.LEFT + result.WIDTH - 104.0;
+        if i == sint(result.Button.AGAIN) { text(ren, x, y, 2.0, @(.direct) ptrof("Play again" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("Enter" 0)); }
+        if i == sint(result.Button.ON)    { text(ren, x, y, 2.0, @(.direct) ptrof("Back to the map" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("Esc" 0)); }
+        if i == sint(result.Button.QUIT)  { text(ren, x, y, 2.0, @(.direct) ptrof("Quit" 0)); }
+    }
+}
+
+# export { draw_result; begin; board; panels; draw_map; draw_tile; draw_strength; shape; side_colour; text; };

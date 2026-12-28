@@ -58,7 +58,7 @@ add_dependencies(rtw rtw_maps)
 
 # --- Tests: each rules module's own # test blocks (ctest --preset debug) --------
 enable_testing()
-foreach(m rules map mapfile editor view path unit sight order round meet group guard patrol hunt aim fire chase cover retreat menu tools)
+foreach(m rules map mapfile editor view path unit sight order round meet group guard patrol hunt aim fire chase cover retreat menu tools result)
     # every test is one of its own here, so that they run side by side
     set(file "${CMAKE_SOURCE_DIR}/src/${m}.hen")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
