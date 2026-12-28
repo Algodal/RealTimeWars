@@ -1,0 +1,70 @@
+# -- The maps in a folder, for the menu that chooses one.
+# import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./mapfile" as mapfile;
+# import module "./report" as report;
+
+type Text as @(.ro, .nullterm) Raw<^[data]>;
+
+sint MOST    as 19;      # -- maps in the list: as many as fit in a menu; the rest are left out
+sint LETTERS as 23;      # -- of a name, with the 0 at its end: as many as fit in a menu
+sint ROOM    as 1024;    # -- letters of a path, with the 0 at its end
+
+type Entry as struct {
+    [LETTERS data] name;    # -- of the map, or of its file when there is a mistake in that
+    [ROOM data] path;
+};
+
+type List as struct {
+    sint count;
+    [MOST Entry] all;
+};
+
+# -- the maps in this folder, by name. It has its slash at the end, or is empty: the folder the
+# -- game was started in. sheet is only used to read them
+proc read as (^List l, @(.ro, .nullterm) Raw<^[data]> folder, ^mapfile.Sheet sheet) {
+    l^.count = 0;
+    Text where = folder;
+    if sdl.strlen(where) == 0 then where = @(.direct) ptrof("./" 0);
+    s032 found = 0;
+    var files = sdl.GlobDirectory(where, @(.direct) ptrof("*.txt" 0), cast<u032>(sdl.GLOB_CASEINSENSITIVE), Raw(ptrof(found)));
+    if files == 0 {
+        report.warn(@(.direct) ptrof("Could not look for maps" 0));
+        return;
+    }
+    ptr_notnull(files);
+    defer sdl.free(files);
+    @(.ro) ^[found Raw<^[data]>] each = @(.trust) cast(files);
+    for 0..<sint(found) -> sint i {
+        if l^.count == MOST then break;
+        add(l, folder, @(.trust) cast(each^[i]), sheet);
+    }
+}
+
+proc add as (^List l, @(.ro, .nullterm) Raw<^[data]> folder, @(.ro, .nullterm) Raw<^[data]> file, ^mapfile.Sheet sheet) {
+    Entry e;
+    if sdl.snprintf(Raw(ptrof(e.path)), sizeof(e.path), @(.direct) ptrof("%s%s" 0), folder, file) >= cast<s032>(ROOM) then return;
+    sdl.strlcpy(Raw(ptrof(e.name)), file, sizeof(e.name));
+    u064 size = 0;
+    var bytes = sdl.LoadFile(@(.trust) cast(ptrof(e.path)), ptrof(size));
+    if bytes == 0 {
+        report.warn(@(.direct) ptrof("Could not look into a map" 0));
+    } else {
+        defer sdl.free(bytes);
+        @(.ro) ^[size data] text = @(.trust) cast(bytes);
+        if mapfile.read(text, sheet) and sheet^.name[0] != 0 then sdl.strlcpy(Raw(ptrof(e.name)), @(.trust) cast(ptrof(sheet^.name)), sizeof(e.name));
+    }
+    # -- to its place among the others
+    sint at = l^.count;
+    loop at > 0 {
+        if sdl.strcasecmp(@(.trust) cast(ptrof(l^.all[at - 1].name)), @(.trust) cast(ptrof(e.name))) <= 0 then break;
+        l^.all[at] = l^.all[at - 1];
+        at -= 1;
+    }
+    l^.all[at] = e;
+    l^.count += 1;
+}
+
+proc name as (^List l, sint i) Text then return @(.trust) cast(ptrof(l^.all[i].name));
+proc path as (^List l, sint i) Text then return @(.trust) cast(ptrof(l^.all[i].path));
+
+# export { MOST; List; read; name; path; };

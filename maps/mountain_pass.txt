@@ -1,0 +1,34 @@
+rtw map 1
+# A wall of mountains with a road through its middle, woods to hide in at both ends of the road,
+# and a marsh to go around by.
+name Mountain pass
+size 20 12
+
+tile . plain
+tile = road
+tile F forest
+tile M mountain
+tile ~ marsh
+
+map
+.........~~.........
+........~~~~........
+.........MM.........
+.......FMMMM........
+......FF.MM.........
+====================
+====================
+.........MM.FF......
+........MMMMF.......
+.........MM.........
+........~~~~........
+.........~~.........
+
+unit blue infantry 2 3
+unit blue infantry 3 5
+unit blue infantry 2 8
+unit blue truck    1 6
+unit red  infantry 17 8
+unit red  infantry 16 6
+unit red  infantry 17 3
+unit red  truck    18 5

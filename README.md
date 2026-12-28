@@ -45,7 +45,7 @@ to the test list in `CMakeLists.txt`.
 | Esc, Ctrl + Z | undo the last choice: what to attack, where to go (each fixed tile), an order to stay, the selection. Closes a menu first |
 | Backspace | cancel all of it at once: the unit loses its order and is let go |
 | Right click a unit | its menu: move, attack, hold, guard, patrol, hunt, create group, add to group, remove from group (or remove joining, for a lost unit), make leader, when it shoots, and what it does when it is losing |
-| Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, fullscreen, quit |
+| Right click a tile or an enemy | its menu. With a unit selected: move here, attack, attack this tile, chase, guard this tile. Always: play the round, choose a map, fullscreen, quit |
 | F | choose what to attack from where the unit is, without moving |
 | M, G, J, R, L | the same menu items, for the selected unit or the one under the cursor |
 | Tab, Shift + Tab | select the next unit, or the one before. A group counts as one. No order is given or changed; a green tick marks units that have one |
@@ -110,7 +110,10 @@ looking at it; playing on is possible too. On a map with units of only one side 
 
 ## Maps
 
-A map is a text file in `maps/`. `cmake --build --preset debug --target run` plays `maps/start.txt`; change
+A map is a text file in `maps/`. Right click a tile and take "Choose a map..." to play another one: the list
+shows every map in the folder of the one being played, also those you save there with the editor.
+
+`cmake --build --preset debug --target run` plays `maps/start.txt`; change
 the file, press F5, and the change is there. To play another one: `build/debug/rtw.exe maps/hunt.txt`, or
 `cmake --preset debug -DRTW_MAP=maps/hunt.txt` to make it the one that `run` plays.
 

@@ -9,11 +9,12 @@ sint MOST   as 19;       # -- items at most; groups to join past that are left o
 
 # -- of a unit. FORGET: do not join the old group again. Then of a tile, for the selected
 # -- unit: go there, attack the enemy on it, attack the location, chase that enemy, guard it.
-# -- Then of the game
+# -- Then of the game. MAPS opens the list of maps, and MAP is one of them
 type Action as enum {
     MOVE, ATTACK, HOLD, GUARD, PATROL, HUNT, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING,
     GO, STRIKE, SHELL, CHASE, WARD,
-    PLAY, FULLSCREEN, QUIT
+    PLAY, MAPS, FULLSCREEN, QUIT,
+    MAP
 };
 
 # -- what can be done with a tile now
@@ -25,12 +26,17 @@ type Can as struct {
     bool play;       # -- a round can begin
 };
 
+type Text as @(.ro, .nullterm) Raw<^[data]>;
+
 type Item as struct {
     Action act;
     sint group;    # -- the group to join, or not to join again
     bool on;       # -- off: shown grey, and does nothing
     unit.Fire fire;        # -- the one to choose
     unit.Losing losing;    # -- the same
+    sint map;              # -- which map of the list
+    Text name;             # -- the name of that map
+    bool now;              # -- it is the one that is played
 };
 
 type Menu as struct {
@@ -103,8 +109,24 @@ proc fill_tile as (^Menu m, map.Cell c, sint foe, Can can) {
         if foe == unit.NOBODY then put(m, WARD, group.NONE, can.ward);
     }
     put(m, PLAY, group.NONE, can.play);
+    put(m, MAPS, group.NONE, true);
     put(m, FULLSCREEN, group.NONE, true);
     put(m, QUIT, group.NONE, true);
+}
+
+# -- the list of maps begins empty where the menu was. Add each map, then place it
+proc clear as (^Menu m) {
+    m^.unit = unit.NOBODY;
+    m^.foe = unit.NOBODY;
+    m^.count = 0;
+}
+
+proc add_map as (^Menu m, sint i, @(.ro, .nullterm) Raw<^[data]> name, bool now) {
+    if m^.count == MOST then return;
+    put(m, MAP, group.NONE, true);
+    m^.items[m^.count - 1].map = i;
+    m^.items[m^.count - 1].name = name;
+    m^.items[m^.count - 1].now = now;
 }
 
 proc show_tile as (^Menu m, map.Cell c, sint foe, Can can, r032 px, r032 py, r032 screen_w, r032 screen_h) {
@@ -137,7 +159,7 @@ proc find as (^Menu m, Action act) sint {
     return -1;
 }
 
-# export { WIDTH; HEIGHT; Action; Item; Menu; Can; fill; show; show_tile; item_at; find; };
+# export { WIDTH; HEIGHT; Action; Item; Menu; Can; fill; show; show_tile; clear; add_map; open_at; item_at; find; };
 
 # test "a unit alone can move or make a group" in "menu" {
     map.Map m;
@@ -260,5 +282,17 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     Can can;
     show_tile(ptrof(n), {4, 5}, 3, can, 0.0, 0.0, 1920.0, 1080.0);
-    assert(n.count == 3 and find(ptrof(n), PLAY) == -1 and find(ptrof(n), FULLSCREEN) == 1 and find(ptrof(n), QUIT) == 2);
+    assert(n.count == 4 and find(ptrof(n), PLAY) == -1 and find(ptrof(n), MAPS) == 1 and find(ptrof(n), FULLSCREEN) == 2 and find(ptrof(n), QUIT) == 3);
+}
+
+# test "the list of maps says which one is played, and has an end" in "menu" {
+    Menu n;
+    Can can;
+    show_tile(ptrof(n), {4, 5}, unit.NOBODY, can, 0.0, 0.0, 1920.0, 1080.0);
+    clear(ptrof(n));
+    for 0..<30 -> sint i { add_map(ptrof(n), i, @(.direct) ptrof("Hill" 0), i == 2); }
+    open_at(ptrof(n), 0.0, 1000.0, 1920.0, 1080.0);
+    assert(n.count == MOST and find(ptrof(n), MAP) == 0 and find(ptrof(n), QUIT) == -1);
+    assert(n.items[2].now and not n.items[1].now and n.items[18].map == 18);
+    assert(n.y == 1080.0 - HEIGHT * MOST);
 }
