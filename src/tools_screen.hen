@@ -16,7 +16,7 @@ r032 LEFT   as 1920.0 - 16.0 - WIDTH;    # -- on the right of the screen, main.S
 r032 TOP    as 16.0;
 r032 HEIGHT as 46.0;     # -- of one tool
 r032 HEAD   as 64.0;     # -- of the title above them
-r032 FOOT   as 176.0;    # -- of the help below them
+r032 FOOT   as 202.0;    # -- of the help below them
 
 proc in_panel as (r032 px, r032 py) bool {
     return px >= LEFT and px < LEFT + WIDTH and py >= TOP and py < TOP + HEAD + HEIGHT * tools.TOOLS + FOOT;
@@ -103,7 +103,8 @@ proc show_panel as (^sdl.Renderer ren, ^tools.Tools t, r032 mx, r032 my) {
     draw.text(ren, LEFT + 16.0, y + 26.0,  2.0, @(.direct) ptrof("Undo         Ctrl+Z" 0));
     draw.text(ren, LEFT + 16.0, y + 52.0,  2.0, @(.direct) ptrof("Give orders  Esc" 0));
     draw.text(ren, LEFT + 16.0, y + 78.0,  2.0, @(.direct) ptrof("Other side   F2" 0));
-    draw.text(ren, LEFT + 16.0, y + 104.0, 2.0, @(.direct) ptrof("Close        F4" 0));
+    draw.text(ren, LEFT + 16.0, y + 104.0, 2.0, @(.direct) ptrof("Commander    F6" 0));
+    draw.text(ren, LEFT + 16.0, y + 130.0, 2.0, @(.direct) ptrof("Close        F4" 0));
 }
 
 # export { SIDE; in_panel; tool_at; show_map; show_panel; };

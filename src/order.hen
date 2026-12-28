@@ -532,7 +532,7 @@ proc undo as (^Orders o, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
     loosen(o, us, gs, m);
 }
 
-# export { has_order; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; area_at; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
+# export { has_order; hunt; hold; after; cancel; aims; can_strike; rest; stand; strike; restart; can_go; go; aim; protect; Plan; choose_ward; choose_beat; choose_area; area_size; area_at; Asks; beat_left; clear; pick; Orders; hover; click; pin; undo; let_go; switch_to; };
 
 # test "clicking a unit selects it and starts its arrow" in "order" {
     map.Map m;
