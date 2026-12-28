@@ -75,9 +75,10 @@ type Size as struct { sint cols, rows; };
 # -- the debug tools: how much health one click heals or takes
 sint TOOL_STEP as 10;
 
+r032 RESULT_WAIT as 1.2;      # -- seconds from the end of the last round to the box that says who won
 r032 ALERT as 3.0;            # -- seconds a message over a unit is shown
 
-# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; INFANTRY_HUNT; TRUCK_HUNT; INFANTRY_HUNT_AWAY; TRUCK_HUNT_AWAY; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; Size; new_maps; TOOL_STEP; ALERT; };
+# export { NO; Ground; ground; INFANTRY_MOVE; TRUCK_MOVE; PACE; Weapon; machine_gun; ANSWER; NEAR; SHOT_TIME; HEALTH; COVER_SAVES; LOSING; FALL_BACK; WITHDRAW; GUARD_NEAR; GUARD_SEES; INFANTRY_PATROL; TRUCK_PATROL; INFANTRY_HUNT; TRUCK_HUNT; INFANTRY_HUNT_AWAY; TRUCK_HUNT_AWAY; SEEN_FROM; GIVEN_AWAY; COVER_STEP; GROUP_MOST; GROUP_APART; Size; new_maps; TOOL_STEP; RESULT_WAIT; ALERT; };
 
 # test "every kind of ground that can be entered costs something" in "rules" {
     for 1..<6 -> sint i { assert(ground[i].infantry > 0 and ground[i].truck > 0 and ground[i].cover >= 0); }

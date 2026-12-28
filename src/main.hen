@@ -13,6 +13,7 @@
 # import module "./fire" as fire;
 # import module "./retreat" as retreat;
 # import module "./menu" as menu;
+# import module "./result" as result;
 # import module "./draw" as draw;
 # import module "./report" as report;
 
@@ -37,6 +38,7 @@ order.Orders orders;
 round.Round game;
 group.Groups groups;
 menu.Menu popup;
+result.Result ending;
 view.View camera;
 mapfile.Sheet sheet;    # -- the map as it is set up, before anybody moved
 mapfile.Sheet incoming; # -- what is being read from a file
@@ -107,6 +109,7 @@ proc set_up as () {
     units = sheet.units;
     groups = {};
     game = {};
+    ending = {};
     popup = {};
     # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     unit.Side side = orders.side;
@@ -426,10 +429,18 @@ proc do_tile as (^sdl.Window win, menu.Item it, map.Cell c, sint foe) {
 }
 
 proc play as () {
+    if result.waits(ptrof(ending)) then return;
     popup.open = false;
     order.let_go(ptrof(orders));
     # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     round.begin(ptrof(game), ptrof(units));
+}
+
+# -- a button of the box that says who won
+proc end_with as (^sdl.Window win, result.Button b) {
+    if b == result.Button.AGAIN then again(win);
+    if b == result.Button.ON    then ending.open = false;
+    if b == result.Button.QUIT  then quit = leave(win, QUIT);
 }
 
 proc switch_screen as (^sdl.Window win) {
@@ -528,6 +539,11 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if k == sdl.SDLK_RCTRL then held.ctrl_r = down;
     if not down or e^.key.repeat then return;
     # run if declareof(EDITOR) { if desk_key(win, e) then return; }
+    if ending.open {
+        if k == sdl.SDLK_RETURN or k == sdl.SDLK_KP_ENTER then end_with(win, AGAIN);
+        if k == sdl.SDLK_ESCAPE then end_with(win, ON);
+        if k != sdl.SDLK_F5 and k != sdl.SDLK_F11 then return;
+    }
     # run if declareof(DEBUG_TOOLS) { if kit_key(e) then return; }
 
     if k == sdl.SDLK_ESCAPE or (k == sdl.SDLK_Z and (held.ctrl_l or held.ctrl_r)) then undo();
@@ -568,6 +584,11 @@ proc on_press as (^sdl.Window win, ^sdl.Event e) {
             return;
         }
     }
+    if ending.open {
+        sint b = result.button_at(e^.button.x, e^.button.y);
+        if e^.button.button == sdl.BUTTON_LEFT and b != -1 then end_with(win, @(.trust) cast(b));
+        return;
+    }
     map.Cell c = view.cell_at(camera, e^.button.x, e^.button.y);
     if e^.button.button == sdl.BUTTON_RIGHT { open_menu(c, e^.button.x, e^.button.y); return; }
     if popup.open and e^.button.button == sdl.BUTTON_LEFT {
@@ -605,7 +626,7 @@ proc on_motion as (^sdl.Event e) {
         camera.y += e^.motion.yrel;
         return;
     }
-    if popup.open then return;
+    if popup.open or ending.open then return;
     map.Cell c = view.cell_at(camera, e^.motion.x, e^.motion.y);
     # run if declareof(EDITOR) {
         if editing { editor.drag(ptrof(desk), ptrof(sheet), c.x, c.y); return; }
@@ -666,11 +687,12 @@ proc show as (^sdl.Renderer ren) {
     }
     draw.board(ren, ptrof(field), ptrof(units), ptrof(orders), ptrof(groups), camera, under, not game.running);
     # run if declareof(DEBUG_TOOLS) {
-        bool ready = not game.running and not popup.open and not tools_screen.in_panel(mouse_x, mouse_y);
+        bool ready = not game.running and not popup.open and not ending.open and not tools_screen.in_panel(mouse_x, mouse_y);
         tools_screen.show_map(ren, ptrof(kit), ptrof(field), ptrof(units), orders.side, camera, under, ready);
         tools_screen.show_panel(ren, ptrof(kit), mouse_x, mouse_y);
     }
     draw.panels(ren, ptrof(field), under, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
+    draw.draw_result(ren, ptrof(ending), ptrof(units), game.played, mouse_x, mouse_y);
 }
 
 # -- ---- the main loop ---------------------------------------------------------
@@ -716,7 +738,14 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
         if dt > 0.05 then dt = 0.05;
         bool playing = game.running;
         round.advance(ptrof(game), ptrof(units), ptrof(groups), ptrof(field), dt);
-        if playing and not game.running then group.settle(ptrof(groups), ptrof(units));
+        if playing and not game.running {
+            group.settle(ptrof(groups), ptrof(units));
+            result.settle(ptrof(ending), ptrof(units));
+        }
+        if result.pass(ptrof(ending), dt) {
+            popup.open = false;
+            order.let_go(ptrof(orders));
+        }
         unit.calm(ptrof(units), dt);
         move_camera(dt);
 

@@ -291,13 +291,19 @@ First numbers, to tune by playing:
   **(Decided)**
 - A unit reacts to a shot when it has landed, not while it flies. **(Decided)**
 
+### Winning and losing
+
+- A side loses when all its units are destroyed. It is checked at the end of a round. **(To test)**
+- Both sides losing their last units in the same round is a draw. **(To test)**
+- Capturing or destroying a base as another way to win comes with the bases. **(Later)**
+
 ### Testing without enemy AI
 
 There are two sides, blue and red. F2 switches the side being commanded. This is an aid for the debug
 mode, and is left out of the released game.
 
 The debug tools (F4) heal, damage, move, add and remove units between two rounds, with undo. They show
-hidden enemies while they are used. **(To test)**
+hidden enemies while they are used. **(Decided)**
 
 ### Groups
 
@@ -455,8 +461,8 @@ The game loop comes first, as small as possible.
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
-| 14 | Saved maps (done), developer map editor (done), debug tools (to test) | |
-| 15 | Winning and losing, enemy AI | |
+| 14 | Saved maps (done), developer map editor (done), debug tools (done) | |
+| 15 | Winning and losing (to test), then enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |
 

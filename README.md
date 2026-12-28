@@ -83,6 +83,12 @@ map file stays as it is.
 While a tool is chosen hidden enemies are shown too, faded. A moved unit loses its order, and so does its
 group. How much one click heals or takes is `TOOL_STEP` in `src/rules.hen`.
 
+## Winning
+
+A side loses when all its units are destroyed. When both lose their last units in the same round it is a
+draw. A box says who won: play again (Enter), back to the map (Esc) or quit. Going back to the map is for
+looking at it; playing on is possible too. On a map with units of only one side nobody can win.
+
 ## Maps
 
 A map is a text file in `maps/`. `cmake --build --preset debug --target run` plays `maps/start.txt`; change
@@ -148,6 +154,7 @@ there stays.
 | `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |
+| `src/result.hen` | winning and losing, and where the box that says so has its buttons (no SDL) |
 | `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |
 | `src/report.hen` | logging and showing errors |

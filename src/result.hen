@@ -1,0 +1,155 @@
+# -- Winning and losing: who won, and the box that says so. No SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./unit" as unit;
+# import module "./group" as group;
+# import module "./round" as round;
+
+# -- NONE: the battle goes on
+type Outcome as enum { NONE, BLUE, RED, DRAW };
+
+type Result as struct {
+    Outcome outcome;
+    r032 wait;     # -- seconds until the box opens: the last blast is seen first
+    bool open;     # -- the box is shown
+};
+
+# -- the box, in the middle of the 1920 x 1080 screen, and its buttons
+r032 WIDTH   as 640.0;
+r032 HEIGHT  as 340.0;
+r032 LEFT    as 640.0;
+r032 TOP     as 370.0;
+r032 BUTTONS as TOP + 192.0;    # -- the first one
+r032 BUTTON  as 44.0;
+type Button as enum { AGAIN, ON, QUIT };
+sint COUNT as 3;
+
+# -- how many units of this side are not destroyed
+proc left as (^unit.Units us, unit.Side side) sint {
+    sint n = 0;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == side and us^.all[i].health > 0 then n += 1;
+    }
+    return n;
+}
+
+# -- the side had units in this battle
+proc fought as (^unit.Units us, unit.Side side) bool {
+    for 0..<us^.count -> sint i { if us^.all[i].side == side then return true; }
+    return false;
+}
+
+# -- a side loses when all its units are destroyed. Both can in the same round: a draw.
+# -- On a map with only one side there is nobody to win against
+proc judge as (^unit.Units us) Outcome {
+    if not fought(us, BLUE) or not fought(us, RED) then return NONE;
+    bool blue = left(us, BLUE) > 0;
+    bool red = left(us, RED) > 0;
+    if blue and red then return NONE;
+    if blue then return BLUE;
+    return red ? Outcome.RED : Outcome.DRAW;
+}
+
+# -- a round is over. The box comes once: who plays on after it is not asked every round
+proc settle as (^Result r, ^unit.Units us) {
+    Outcome now = judge(us);
+    if now != Outcome.NONE and now != r^.outcome then r^.wait = rules.RESULT_WAIT;
+    r^.outcome = now;
+}
+
+# -- the box is about to open: no new round now
+proc waits as (^Result r) bool then return r^.wait > 0.0;
+
+# -- True at the moment the box opens
+proc pass as (^Result r, r032 dt) bool {
+    if not waits(r) then return false;
+    r^.wait -= dt;
+    if waits(r) then return false;
+    r^.open = true;
+    return true;
+}
+
+# -- the button at this place of the screen, or -1
+proc button_at as (r032 px, r032 py) sint {
+    if px < LEFT or px >= LEFT + WIDTH or py < BUTTONS then return -1;
+    for 0..<COUNT -> sint i {
+        if py < BUTTONS + BUTTON * (i + 1) then return i;
+    }
+    return -1;
+}
+
+# export { Outcome; Result; Button; COUNT; WIDTH; HEIGHT; LEFT; TOP; BUTTONS; BUTTON; left; settle; waits; pass; button_at; };
+
+# test "a side wins when the other has no units left" in "result" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    unit.add(ptrof(us), ptrof(m), 6, 1);
+    us.all[1].side = RED;
+    us.all[2].side = RED;
+    assert(judge(ptrof(us)) == Outcome.NONE);
+    us.all[1].health = 0;
+    assert(judge(ptrof(us)) == Outcome.NONE and left(ptrof(us), RED) == 1);
+    us.all[2].health = 0;
+    assert(judge(ptrof(us)) == Outcome.BLUE);
+    us.all[2].health = 10;
+    us.all[0].health = 0;
+    assert(judge(ptrof(us)) == Outcome.RED);
+}
+
+# test "nobody wins on a map with one side, or none" in "result" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    assert(judge(ptrof(us)) == Outcome.NONE);
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    assert(judge(ptrof(us)) == Outcome.NONE);
+}
+
+# test "the last two units destroy each other: a draw" in "result" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    group.Groups gs;
+    unit.add(ptrof(us), ptrof(m), 5, 5);
+    unit.add(ptrof(us), ptrof(m), 6, 5);
+    us.all[1].side = RED;
+    for 0..<2 -> sint i { us.all[i].health = rules.machine_gun.damage; us.all[i].fire = ON_SIGHT; }
+    round.Round g;
+    round.begin(ptrof(g), ptrof(us));
+    for 0..<200 { round.advance(ptrof(g), ptrof(us), ptrof(gs), ptrof(m), 0.05); }
+    assert(not g.running and us.all[0].gone and us.all[1].gone);
+    assert(judge(ptrof(us)) == Outcome.DRAW);
+}
+
+# test "the box opens once, a moment after the round" in "result" {
+    map.Map m;
+    map.clear(ptrof(m), 15, 10);
+    unit.Units us;
+    unit.add(ptrof(us), ptrof(m), 1, 1);
+    unit.add(ptrof(us), ptrof(m), 5, 1);
+    us.all[1].side = RED;
+    Result r;
+    settle(ptrof(r), ptrof(us));
+    assert(not waits(ptrof(r)) and not pass(ptrof(r), 9.0));
+    us.all[1].health = 0;
+    settle(ptrof(r), ptrof(us));
+    assert(waits(ptrof(r)) and not pass(ptrof(r), rules.RESULT_WAIT / 2.0) and not r.open);
+    assert(pass(ptrof(r), rules.RESULT_WAIT) and r.open);
+    r.open = false;
+    settle(ptrof(r), ptrof(us));    # -- the player goes on
+    assert(not waits(ptrof(r)) and not pass(ptrof(r), 9.0) and not r.open);
+    us.all[1].health = 50;          # -- a new enemy came
+    settle(ptrof(r), ptrof(us));
+    us.all[1].health = 0;
+    settle(ptrof(r), ptrof(us));
+    assert(waits(ptrof(r)));
+}
+
+# test "the buttons of the box are found" in "result" {
+    assert(button_at(LEFT + 5.0, BUTTONS + 1.0) == sint(Button.AGAIN));
+    assert(button_at(LEFT + 5.0, BUTTONS + BUTTON * 2.5) == sint(Button.QUIT));
+    assert(button_at(LEFT + 5.0, BUTTONS - 1.0) == -1 and button_at(LEFT - 1.0, BUTTONS + 1.0) == -1 and button_at(LEFT + 5.0, BUTTONS + BUTTON * 3.0) == -1);
+}
