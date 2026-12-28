@@ -8,6 +8,15 @@ round play out. Written in [Hen](https://henlang.github.io/Manual/), drawn with 
 `INF` is infantry, `TRK` a truck. The number is a unit's health. How to play: [HOW_TO_PLAY.txt](HOW_TO_PLAY.txt),
 and every key under Controls below.
 
+## Links
+
+| | |
+|---|---|
+| [Hen on itch.io](https://algodal.itch.io/hen-programming-language) | the compiler this game is built with, ready to download |
+| [Hen manual](https://henlang.github.io/Manual/) | the language |
+| [Hen for VS Code](https://marketplace.visualstudio.com/items?itemName=Henlang.hen-programming-language) | syntax highlighting and editor support |
+| [Algodal Parser Machine](https://algodal.itch.io/algodal-parser-machine) | the parser generator that Hen's front end is built with ([its manual](https://algodal.github.io/Algodal_Parser_Machine_Manual/)) |
+
 ## Build
 
 You need, on Windows:
