@@ -1,6 +1,7 @@
 rtw map 1
 # Two red units hide in the woods and the marsh. Send the blue ones to hunt.
 name Hide and seek
+commander red fox
 size 24 16
 
 tile . plain

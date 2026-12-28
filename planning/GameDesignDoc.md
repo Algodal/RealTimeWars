@@ -306,7 +306,9 @@ First numbers, to tune by playing:
   look at the player's orders for the round. **(To test)**
 - It thinks before every round: go for an enemy it sees, else search where one was seen last or could hide,
   else wait. Some units may stay on guard, and wounded ones may be kept back. **(To test)**
-- Making groups, patrols, and choosing the commander in the map file. **(Later)**
+- Each map can name the commander of each side, in its file or in the map editor. Without a name it is the
+  default, Steady for red. **(To test)**
+- Making groups and patrols. **(Later)**
 
 ### Testing without enemy AI
 

@@ -29,9 +29,10 @@ type Mind as struct {
     [map.MAX_ROWS [map.MAX_COLS bool]] claimed;    # -- somebody searches here
 };
 
-proc start as (^Mind d) {
-    d^.who[sint(unit.Side.BLUE)] = commanders.BLUE;
-    d^.who[sint(unit.Side.RED)] = commanders.RED;
+# -- who leads each side from now on
+proc start as (^Mind d, sint blue, sint red) {
+    d^.who[sint(unit.Side.BLUE)] = blue;
+    d^.who[sint(unit.Side.RED)] = red;
 }
 
 # -- another battle: only who commands stays
@@ -47,7 +48,7 @@ proc other as (unit.Side s) unit.Side then return s == unit.Side.BLUE ? unit.Sid
 # -- the next commander for this side; after the last one nobody, then the first
 proc next as (^Mind d, unit.Side side) {
     sint s = sint(side);
-    d^.who[s] = d^.who[s] == commanders.COUNT - 1 ? commanders.NONE : d^.who[s] + 1;
+    d^.who[s] = commanders.after(d^.who[s]);
 }
 
 # -- a unit of this side can look into the tile from where it is
@@ -412,7 +413,7 @@ proc play as (sint rounds) {
 
 # test "after the last commander nobody, then the first again" in "brain" {
     Mind d;
-    start(ptrof(d));
+    start(ptrof(d), commanders.BLUE, commanders.RED);
     assert(d.who[1] == commanders.RED and d.who[0] == commanders.BLUE);
     for 0..<commanders.COUNT + 1 { next(ptrof(d), RED); }
     assert(d.who[1] == commanders.RED);

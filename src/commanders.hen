@@ -33,12 +33,15 @@ proc name as (sint who) @(.ro, .nullterm) Raw<^[data]> {
     return @(.direct) ptrof("nobody" 0);
 }
 
-# -- who leads a side when the game starts, or NONE: the player gives its orders
+# -- the next one; after the last one nobody, then the first
+proc after as (sint who) sint then return who == COUNT - 1 ? NONE : who + 1;
+
+# -- who leads a side when its map does not say, or NONE: the player gives its orders
 sint NONE as -1;
 sint BLUE as NONE;
 sint RED  as 0;
 
-# export { Style; COUNT; all; name; NONE; BLUE; RED; };
+# export { Style; COUNT; all; name; after; NONE; BLUE; RED; };
 
 # test "every commander can be played" in "commanders" {
     for 0..<COUNT -> sint i {

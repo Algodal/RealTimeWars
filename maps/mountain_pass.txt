@@ -2,6 +2,7 @@ rtw map 1
 # A wall of mountains with a road through its middle, woods to hide in at both ends of the road,
 # and a marsh to go around by.
 name Mountain pass
+commander red hammer
 size 20 12
 
 tile . plain

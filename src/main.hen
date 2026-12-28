@@ -116,6 +116,7 @@ proc set_up as () {
     game = {};
     ending = {};
     brain.forget(ptrof(mind));
+    brain.start(ptrof(mind), mapfile.leader(ptrof(sheet), BLUE), mapfile.leader(ptrof(sheet), RED));
     popup = {};
     # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     unit.Side side = orders.side;
@@ -270,6 +271,8 @@ proc desk_press as (r032 px, r032 py) {
     if b != -1 then desk.brush = @(.trust) cast(b);
     sint a = edit_screen.arrow_at(px, py);
     if a != -1 then move_side(@(.trust) cast(a / 2), a - a / 2 * 2 == 1);
+    sint l = edit_screen.leader_at(px, py);
+    if l != -1 then editor.lead(ptrof(desk), ptrof(sheet), l == 0 ? unit.Side.BLUE : unit.Side.RED);
     if edit_screen.in_panel(px, py) then return;
     map.Cell c = view.cell_at(camera, px, py);
     editor.press(ptrof(desk), ptrof(sheet), c.x, c.y);
@@ -747,7 +750,6 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
     if not sdl.SetRenderVSync(ren, 1) then report.warn(@(.direct) ptrof("No vsync" 0));
 
     find_map(argc, argv);
-    brain.start(ptrof(mind));
     if not open_map(win, file) then return 1;
     bool shown = true;    # -- the last frame reached the screen
     u064 last = sdl.GetTicks();

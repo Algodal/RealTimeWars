@@ -63,7 +63,7 @@ to the test list in `CMakeLists.txt`.
 | WASD, arrows, middle-mouse drag | move the map |
 | F3 | the map editor, and back to playing (debug build only) |
 | F4 | the debug tools (debug build only) |
-| F6 | the next commander for the other side, or nobody (debug build only) |
+| F6 | the next commander for the other side, or nobody, until the map starts again (debug build only) |
 | F5 | start the map again, reading its file again |
 | F11 | fullscreen on and off |
 
@@ -99,7 +99,7 @@ It uses the same orders as you and knows only what its units have seen, so hidin
 All of it is numbers in `src/commanders.hen`: how far a unit goes for an enemy, how many go after the same one, how
 much a weak enemy attracts, when a unit counts as wounded, when it shoots, what it does when it is losing, how
 many stay on guard, whether it searches, whether it hides. A new commander is one more line there. `RED` and
-`BLUE` in the same file say who leads each side when the game starts. A commander gives orders to groups but
+`BLUE` in the same file say who leads each side when its map does not say. A commander gives orders to groups but
 does not make any yet.
 
 ## Winning
@@ -130,6 +130,7 @@ F3 opens it, F3 again plays the map from its beginning. Only debug builds have i
 | Shift+Ctrl+S | save to another file |
 | Ctrl+O | open another map |
 | Ctrl+N | a new map of plains, in one of three sizes (`new_maps` in `src/rules.hen`) |
+| > in the panel | the next commander for blue or red |
 | - and + in the panel | remove or add a column or row at that side; with Shift five at once |
 
 A map has 1 to 64 columns and rows. What is on a removed line goes with it, and undo brings it back.
@@ -145,6 +146,7 @@ project's `maps/`; started any other way without a name, it is the copy beside `
 |---|---|
 | `rtw map 1` | the first line: this is a map, format version 1 |
 | `name Forest road` | shown in the title of the window; may be left out |
+| `commander red fox` | who leads that side while you do not: steady, hammer, fox or nobody. May be left out |
 | `size 30 20` | columns and rows, 64 at most |
 | `tile F forest` | what a letter of the map stands for: plain, road, forest, mountain or marsh |
 | `map` | the rows follow, one line each |
