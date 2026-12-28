@@ -56,14 +56,32 @@ to the test list in `CMakeLists.txt`.
 | P, then left clicks | patrol there and back through one point or more, 12 tiles in all, 24 for a truck. The way follows the cursor; Shift and left click fixes a bend without a point. Click the last point again to finish; Esc takes back a point or bend |
 | 1, 2 | when it shoots: return fire, shoot on sight |
 | 3, 4 | when it is losing: fall back, fight to the end |
-| F2 | command the other side (for testing, there is no enemy AI yet) |
+| F2 | command the other side (debug build only: for testing, there is no enemy AI yet) |
 | Space | play the round: every unit carries out its order, and shoots by its command |
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F3 | the map editor, and back to playing (debug build only) |
+| F4 | the debug tools (debug build only) |
 | F5 | start the map again, reading its file again |
 | F11 | fullscreen on and off |
+
+### The debug tools
+
+F4 opens and closes them, only in debug builds. They change the game being played, between two rounds; the
+map file stays as it is.
+
+| Input | Does |
+|---|---|
+| 1 to 9, or a click in the panel | choose a tool: give orders (play as always), heal, damage, move a unit, add a unit of either side, remove a unit |
+| Left click | use it. A tile turns red where it does nothing |
+| Shift + left click | heal or damage all of it at once |
+| Move unit | drag the unit, or click it and then the tile |
+| Ctrl + Z | take back the last change, up to 16. Giving orders again or playing a round forgets them |
+| Esc | put down a unit that was picked up, or else give orders again |
+
+While a tool is chosen hidden enemies are shown too, faded. A moved unit loses its order, and so does its
+group. How much one click heals or takes is `TOOL_STEP` in `src/rules.hen`.
 
 ## Maps
 
@@ -118,6 +136,8 @@ there stays.
 | `src/editor.hen` | the map editor: painting, placing units, undo (rules, no SDL) |
 | `src/edit_screen.hen` | what the map editor shows |
 | `src/file_window.hen` | the system's windows to open and save a file |
+| `src/tools.hen` | the debug tools: heal, damage, move, add, remove, undo (rules, no SDL) |
+| `src/tools_screen.hen` | what the debug tools show |
 | `src/path.hen` | where a unit can go, and the route the player draws (rules, no SDL) |
 | `src/order.hen` | selecting a unit and giving its order (rules, no SDL) |
 | `src/group.hen` | groups: members and leader (rules, no SDL) |

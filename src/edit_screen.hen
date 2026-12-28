@@ -35,18 +35,13 @@ proc brush_at as (r032 px, r032 py) sint {
     return -1;
 }
 
-proc colour as (unit.Side side) sdl.FColor {
-    if side == unit.Side.RED then return {0.80, 0.20, 0.18, 1.0};
-    return {0.22, 0.45, 0.9, 1.0};
-}
-
 proc show_map as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, view.View v, map.Cell hover, bool off_panel) {
     draw.draw_map(ren, ptrof(s^.field), v, {-1, -1});
     for 0..<s^.units.count -> sint i {
         ^unit.Unit u = ptrof(s^.units.all[i]);
         r032 x = view.left_of(v, u^.x) + v.tile * 0.5;
         r032 y = view.top_of(v, u^.y) + v.tile * 0.5;
-        draw.shape(ren, u^.kind, x, y, v.tile * 0.34, colour(u^.side));
+        draw.shape(ren, u^.kind, x, y, v.tile * 0.34, draw.side_colour(u^.side));
         draw.draw_strength(ren, x, y, v.tile, u^.health);
     }
     if not off_panel or not map.inside(ptrof(s^.field), hover.x, hover.y) then return;
@@ -81,7 +76,7 @@ proc show_panel as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, r032 
             draw.draw_tile(ren, tiles[i], px, py, 40.0);
         }
         else if i < 9 {
-            draw.shape(ren, i == 6 or i == 8 ? path.Kind.TRUCK : path.Kind.INFANTRY, px + 20.0, py + 20.0, 17.0, colour(i < 7 ? unit.Side.BLUE : unit.Side.RED));
+            draw.shape(ren, i == 6 or i == 8 ? path.Kind.TRUCK : path.Kind.INFANTRY, px + 20.0, py + 20.0, 17.0, draw.side_colour(i < 7 ? unit.Side.BLUE : unit.Side.RED));
         }
         sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
         r032 tx = LEFT + 72.0;

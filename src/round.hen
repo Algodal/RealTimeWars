@@ -143,27 +143,33 @@ proc land as (^unit.Units us, ^group.Groups gs, r032 dt) {
         if u^.landing > 0.0 or u^.gone then continue;
         u^.shown = u^.health;
         if u^.health > 0 then continue;
-        Spot s = spot(us, i);
-        u^.fell_x = s.x;
-        u^.fell_y = s.y;
-        u^.gone = true;
-        u^.goal = unit.Goal.NONE;
-        u^.chase = unit.NOBODY;
-        u^.guards = false;
-        u^.patrols = false;
-        u^.hunts = false;
-        group.leave(gs, i);
-        group.forget(gs, i);
-        # -- far from everything, so that it is never near, seen or in the way
-        u^.x = -1000;
-        u^.y = -1000;
-        u^.along = 0.0;
-        u^.route = path.start(u^.x, u^.y);
-        u^.target = unit.NOBODY;
-        u^.answer = unit.NOBODY;
-        u^.says = unit.Says.DESTROYED;
-        u^.alert = rules.ALERT;
+        fall(us, gs, i);
     }
+}
+
+# -- a unit without health is off the map
+proc fall as (^unit.Units us, ^group.Groups gs, sint i) {
+    ^unit.Unit u = ptrof(us^.all[i]);
+    Spot s = spot(us, i);
+    u^.fell_x = s.x;
+    u^.fell_y = s.y;
+    u^.gone = true;
+    u^.goal = unit.Goal.NONE;
+    u^.chase = unit.NOBODY;
+    u^.guards = false;
+    u^.patrols = false;
+    u^.hunts = false;
+    group.leave(gs, i);
+    group.forget(gs, i);
+    # -- far from everything, so that it is never near, seen or in the way
+    u^.x = -1000;
+    u^.y = -1000;
+    u^.along = 0.0;
+    u^.route = path.start(u^.x, u^.y);
+    u^.target = unit.NOBODY;
+    u^.answer = unit.NOBODY;
+    u^.says = unit.Says.DESTROYED;
+    u^.alert = rules.ALERT;
 }
 
 # -- play dt seconds
@@ -192,7 +198,7 @@ proc advance as (^Round r, ^unit.Units us, ^group.Groups gs, ^map.Map m, r032 dt
     r^.played += 1;
 }
 
-# export { Round; Spot; begin; spot; advance; };
+# export { Round; Spot; begin; spot; fall; advance; };
 
 # test "nothing moves before the round begins" in "round" {
     map.Map m;

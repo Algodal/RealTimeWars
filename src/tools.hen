@@ -1,0 +1,315 @@
+# -- The debug tools: heal, damage, move, add and remove units in a game that is being
+# -- played, between two rounds. Rules only, no SDL. Only in debug builds.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+# import module "./fire" as fire;
+# import module "./order" as order;
+# import module "./round" as round;
+
+# -- what the left button does. ORDERS: what it does in the game
+type Tool as enum { ORDERS, HEAL, DAMAGE, MOVE, BLUE_INFANTRY, BLUE_TRUCK, RED_INFANTRY, RED_TRUCK, REMOVE };
+sint TOOLS as 9;
+sint KEPT  as 16;    # -- changes that can be taken back; older ones are forgotten
+
+# -- everything a tool can change
+type Kept as struct { unit.Units units; group.Groups groups; };
+
+type Tools as struct {
+    bool open;            # -- the panel is shown
+    Tool tool;
+    bool carries;         # -- MOVE has picked up a unit
+    sint carried;         # -- which
+    [KEPT Kept] before;   # -- a ring: how all was before each change. The oldest is at first
+    sint first, count;
+};
+
+# -- the left button does something else than in the game
+proc busy as (^Tools t) bool then return t^.open and t^.tool != Tool.ORDERS;
+
+# -- nothing can be taken back any more: orders were given, a round is played, or the map is another
+proc forget as (^Tools t) {
+    t^.carries = false;
+    t^.first = 0;
+    t^.count = 0;
+}
+
+proc choose as (^Tools t, Tool tool) {
+    t^.carries = false;
+    t^.tool = tool;
+    if tool == Tool.ORDERS then forget(t);
+}
+
+proc show as (^Tools t, bool open) {
+    t^.open = open;
+    choose(t, ORDERS);
+}
+
+# -- one step back: put down the unit that is carried, or else give orders again
+proc back as (^Tools t) {
+    if t^.carries { t^.carries = false; return; }
+    choose(t, ORDERS);
+}
+
+# -- a unit the tool adds
+proc adds as (Tool t) bool then return sint(t) >= sint(Tool.BLUE_INFANTRY) and sint(t) <= sint(Tool.RED_TRUCK);
+proc kind_of as (Tool t) path.Kind then return t == Tool.BLUE_TRUCK or t == Tool.RED_TRUCK ? path.Kind.TRUCK : path.Kind.INFANTRY;
+proc side_of as (Tool t) unit.Side then return t == Tool.RED_INFANTRY or t == Tool.RED_TRUCK ? unit.Side.RED : unit.Side.BLUE;
+
+# -- that kind of unit can be on this tile
+proc can_be as (^map.Map m, path.Kind k, sint x, sint y) bool {
+    return map.inside(m, x, y) and path.cost(m, k, x, y) != rules.NO;
+}
+
+# -- the tool does something on this tile
+proc fits as (^Tools t, ^unit.Units us, ^map.Map m, sint x, sint y) bool {
+    sint u = unit.unit_at(us, x, y);
+    if adds(t^.tool) then return u == unit.NOBODY and us^.count < unit.MAX_UNITS and can_be(m, kind_of(t^.tool), x, y);
+    if t^.tool == Tool.MOVE and t^.carries then
+        return u == t^.carried or (u == unit.NOBODY and can_be(m, us^.all[t^.carried].kind, x, y));
+    if u == unit.NOBODY then return false;
+    return t^.tool != Tool.HEAL or us^.all[u].health < rules.HEALTH;
+}
+
+# -- remember how everything is, before it changes
+proc keep as (^Tools t, ^unit.Units us, ^group.Groups gs) {
+    if t^.count == KEPT { t^.first = t^.first == KEPT - 1 ? 0 : t^.first + 1; t^.count -= 1; }
+    ^Kept k = slot(t, t^.count);
+    k^.units = us^;
+    k^.groups = gs^;
+    t^.count += 1;
+}
+
+proc slot as (^Tools t, sint n) ^Kept {
+    sint at = t^.first + n;
+    return ptrof(t^.before[at >= KEPT ? at - KEPT : at]);
+}
+
+# -- use the tool on a tile. much: heal or damage all of it. Not while a round plays
+proc use as (^Tools t, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y, bool much) {
+    if not busy(t) or not fits(t, us, m, x, y) then return;
+    sint u = unit.unit_at(us, x, y);
+    if t^.tool == Tool.MOVE {
+        if not t^.carries { t^.carries = true; t^.carried = u; return; }
+        t^.carries = false;
+        if u == t^.carried then return;    # -- back where it was
+        keep(t, us, gs);
+        move(us, gs, t^.carried, x, y);
+    } else {
+        keep(t, us, gs);
+        if t^.tool == Tool.HEAL   then heal(ptrof(us^.all[u]), much ? rules.HEALTH : rules.TOOL_STEP);
+        if t^.tool == Tool.DAMAGE then damage(us, gs, m, u, much ? rules.HEALTH : rules.TOOL_STEP);
+        if t^.tool == Tool.REMOVE {
+            destroy(us, gs, m, u);
+            us^.all[u].alert = 0.0;    # -- it was not a battle
+        }
+        if adds(t^.tool) {
+            sint n = unit.add(us, m, x, y);
+            unit.become(ptrof(us^.all[n]), kind_of(t^.tool));
+            us^.all[n].side = side_of(t^.tool);
+            make_room(us, gs, n);
+        }
+    }
+    # -- as at the end of a round: who is cut off from its group, who is back, who is seen
+    group.settle(gs, us);
+    sight.remember(us, m);
+}
+
+# -- the button goes up: a unit that was dragged is put down there
+proc drop as (^Tools t, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint x, sint y) {
+    if t^.carries and unit.unit_at(us, x, y) != t^.carried then use(t, us, gs, m, x, y, false);
+}
+
+proc heal as (^unit.Unit u, sint by) {
+    u^.health = u^.health + by < rules.HEALTH ? u^.health + by : rules.HEALTH;
+    u^.shown = u^.health;
+}
+
+proc damage as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u, sint by) {
+    if us^.all[u].health <= by { destroy(us, gs, m, u); return; }
+    us^.all[u].health -= by;
+    us^.all[u].shown = us^.all[u].health;
+}
+
+proc destroy as (^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
+    us^.all[u].health = 0;
+    us^.all[u].shown = 0;
+    fire.lose(us, m, u);
+    round.fall(us, gs, u);
+}
+
+# -- to another tile. Its order was made for the old one: it is taken back, for its group too
+proc move as (^unit.Units us, ^group.Groups gs, sint u, sint x, sint y) {
+    ^unit.Unit it = ptrof(us^.all[u]);
+    it^.x = x;
+    it^.y = y;
+    it^.post = {x, y};
+    it^.loud = 0;
+    order.clear(us, gs, u);
+    it^.broke = true;    # -- like one that fell back: a leader taken away does not take its group along
+    make_room(us, gs, u);
+}
+
+# -- no other unit of its side is to end its move on the tile it is on now
+proc make_room as (^unit.Units us, ^group.Groups gs, sint u) {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if i == u or it^.gone or it^.side != us^.all[u].side or it^.route.count < 2 then continue;
+        map.Cell end = path.last(ptrof(it^.route));
+        if end.x == us^.all[u].x and end.y == us^.all[u].y then order.clear(us, gs, i);
+    }
+}
+
+# -- take back the last change
+proc undo as (^Tools t, ^unit.Units us, ^group.Groups gs) {
+    if t^.carries { t^.carries = false; return; }
+    if t^.count == 0 then return;
+    t^.count -= 1;
+    ^Kept k = slot(t, t^.count);
+    us^ = k^.units;
+    gs^ = k^.groups;
+}
+
+# export { Tool; TOOLS; Tools; busy; forget; choose; show; back; adds; kind_of; side_of; fits; use; drop; undo; };
+
+# -- for the tests: too large for the stack
+Tools kit;
+proc open_with as (Tool tool) { show(ptrof(kit), true); choose(ptrof(kit), tool); }
+
+# test "healing and damage change the health, never above all of it" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    open_with(HEAL);
+    assert(not fits(ptrof(kit), ptrof(us), ptrof(m), 2, 2));    # -- nothing to heal
+    open_with(DAMAGE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 5, 5, false);    # -- nobody
+    assert(us.all[a].health == rules.HEALTH - rules.TOOL_STEP * 2 and us.all[a].shown == us.all[a].health and kit.count == 2);
+    choose(ptrof(kit), HEAL);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    assert(us.all[a].health == rules.HEALTH - rules.TOOL_STEP);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, true);
+    assert(us.all[a].health == rules.HEALTH);
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    assert(us.all[a].health == rules.HEALTH - rules.TOOL_STEP);
+}
+
+# test "a unit without health is destroyed, nobody chases it, and undo brings it back" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    sint b = unit.add(ptrof(us), ptrof(m), 3, 2);
+    sint c = unit.add(ptrof(us), ptrof(m), 8, 2);
+    us.all[c].side = RED;
+    us.all[c].chase = a;
+    group.create(ptrof(gs), a);
+    assert(group.join(ptrof(gs), ptrof(us), 0, b));
+    open_with(DAMAGE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, true);
+    assert(us.all[a].gone and unit.unit_at(ptrof(us), 2, 2) == unit.NOBODY and us.all[c].chase == unit.NOBODY);
+    assert(group.is_leader(ptrof(gs), b) and group.group_of(ptrof(gs), a) == group.NONE);
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    assert(not us.all[a].gone and us.all[a].health == rules.HEALTH and us.all[c].chase == a and group.is_leader(ptrof(gs), a));
+}
+
+# test "a unit is moved by two clicks or by dragging, but not onto another one or where it cannot be" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    map.fill(ptrof(m), 6, 2, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    unit.become(ptrof(us.all[a]), TRUCK);
+    unit.add(ptrof(us), ptrof(m), 4, 2);
+    open_with(MOVE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    drop(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2);    # -- the button goes up on the same tile
+    assert(kit.carries);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 4, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 6, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), -1, 2, false);
+    assert(kit.carries and us.all[a].x == 2);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 7, 2, false);
+    assert(not kit.carries and us.all[a].x == 7 and us.all[a].post.x == 7 and path.last(ptrof(us.all[a].route)).x == 7);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 7, 2, false);
+    drop(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 9, 5);
+    assert(not kit.carries and us.all[a].x == 9 and us.all[a].y == 5);
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    assert(us.all[a].x == 2 and us.all[a].y == 2 and kit.count == 0);
+}
+
+# test "a unit moved away leaves its group, also when it led it" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 20, 8);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    sint b = unit.add(ptrof(us), ptrof(m), 3, 2);
+    sint c = unit.add(ptrof(us), ptrof(m), 4, 2);
+    group.create(ptrof(gs), a);
+    group.join(ptrof(gs), ptrof(us), 0, b);
+    group.join(ptrof(gs), ptrof(us), 0, c);
+    open_with(MOVE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 15, 2, false);
+    assert(group.lost_from(ptrof(gs), a) == 0 and group.is_leader(ptrof(gs), b) and group.together(ptrof(gs), b, c));
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 15, 2, false);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 5, 2, false);
+    assert(group.together(ptrof(gs), a, b));    # -- it is near again
+}
+
+# test "units are added and removed, and an order to end on that tile is taken back" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    map.fill(ptrof(m), 6, 2, 1, 1, map.Tile.MOUNTAIN);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    us.all[a].route.count = 2;
+    us.all[a].route.cells[1] = {3, 2};
+    us.all[a].ordered = true;
+    open_with(BLUE_TRUCK);
+    assert(not fits(ptrof(kit), ptrof(us), ptrof(m), 6, 2) and not fits(ptrof(kit), ptrof(us), ptrof(m), 2, 2) and not fits(ptrof(kit), ptrof(us), ptrof(m), 12, 2));
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 3, 2, false);
+    sint b = unit.unit_at(ptrof(us), 3, 2);
+    assert(b != unit.NOBODY and us.all[b].kind == path.Kind.TRUCK and us.all[b].side == unit.Side.BLUE and us.all[b].health == rules.HEALTH);
+    assert(us.all[a].route.count == 1 and not us.all[a].ordered);
+    choose(ptrof(kit), REMOVE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 3, 2, false);
+    assert(unit.unit_at(ptrof(us), 3, 2) == unit.NOBODY);
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    assert(unit.unit_at(ptrof(us), 3, 2) == b);
+    undo(ptrof(kit), ptrof(us), ptrof(gs));
+    assert(us.count == 1 and us.all[a].ordered);
+}
+
+# test "only the last changes are kept, and giving orders forgets them" in "tools" {
+    map.Map m;
+    map.clear(ptrof(m), 12, 8);
+    unit.Units us;
+    group.Groups gs;
+    sint a = unit.add(ptrof(us), ptrof(m), 2, 2);
+    open_with(DAMAGE);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    sint after_one = us.all[a].health;
+    for 0..<KEPT -> sint i {
+        choose(ptrof(kit), i - i / 2 * 2 == 0 ? Tool.HEAL : Tool.DAMAGE);
+        use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    }
+    assert(kit.count == KEPT);
+    for 0..<KEPT + 3 { undo(ptrof(kit), ptrof(us), ptrof(gs)); }
+    assert(us.all[a].health == after_one);
+    use(ptrof(kit), ptrof(us), ptrof(gs), ptrof(m), 2, 2, false);
+    back(ptrof(kit));
+    assert(kit.tool == Tool.ORDERS and kit.count == 0 and not busy(ptrof(kit)));
+}

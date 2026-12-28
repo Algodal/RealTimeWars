@@ -294,7 +294,10 @@ First numbers, to tune by playing:
 ### Testing without enemy AI
 
 There are two sides, blue and red. F2 switches the side being commanded. This is an aid for the debug
-mode, not for the released game.
+mode, and is left out of the released game.
+
+The debug tools (F4) heal, damage, move, add and remove units between two rounds, with undo. They show
+hidden enemies while they are used. **(To test)**
 
 ### Groups
 
@@ -452,7 +455,7 @@ The game loop comes first, as small as possible.
 | 11 | Hiding in forest and marsh, automatic ambush | done |
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
-| 14 | Saved maps (done), developer map editor (painting, units, undo, saving; map size, new, open and save as: to test), then debug mode | |
+| 14 | Saved maps (done), developer map editor (done), debug tools (to test) | |
 | 15 | Winning and losing, enemy AI | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |

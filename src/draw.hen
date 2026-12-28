@@ -231,6 +231,12 @@ proc draw_route as (^sdl.Renderer ren, ^path.Path p, round.Spot from, view.View 
     }
 }
 
+# -- the colour of a side in the panels of the debug build
+proc side_colour as (unit.Side side) sdl.FColor {
+    if side == unit.Side.RED then return {0.80, 0.20, 0.18, 1.0};
+    return {0.22, 0.45, 0.9, 1.0};
+}
+
 proc text as (^sdl.Renderer ren, r032 x, r032 y, r032 size, @(.ro, .nullterm) Raw<^[data]> t) {
     sdl.SetRenderScale(ren, size, size);
     sdl.RenderDebugText(ren, x / size, y / size, t);
@@ -248,8 +254,9 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side) {
     sdl.SetRenderScale(ren, 1.0, 1.0);
     if r^.running { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Playing" 0)); }
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
-    if side == unit.Side.BLUE { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command BLUE (F2)" 0)); }
-    else { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command RED (F2)" 0)); }
+    # run if declareof(DEBUG_TOOLS) { text(ren, 408.0, 106.0, 2.0, @(.direct) ptrof("F2 F4" 0)); }
+    if side == unit.Side.BLUE { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command BLUE" 0)); }
+    else { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command RED" 0)); }
 }
 
 # -- the unit under the cursor, if we see it
@@ -714,4 +721,4 @@ proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^
     draw_menu(ren, n, us, mx, my);
 }
 
-# export { begin; board; panels; draw_map; draw_tile; draw_strength; shape; text; };
+# export { begin; board; panels; draw_map; draw_tile; draw_strength; shape; side_colour; text; };
