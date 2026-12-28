@@ -14,6 +14,8 @@
 # import module "./retreat" as retreat;
 # import module "./menu" as menu;
 # import module "./result" as result;
+# import module "./commanders" as commanders;
+# import module "./brain" as brain;
 # import module "./draw" as draw;
 # import module "./report" as report;
 
@@ -39,6 +41,7 @@ round.Round game;
 group.Groups groups;
 menu.Menu popup;
 result.Result ending;
+brain.Mind mind;        # -- the commanders of the computer
 view.View camera;
 mapfile.Sheet sheet;    # -- the map as it is set up, before anybody moved
 mapfile.Sheet incoming; # -- what is being read from a file
@@ -110,6 +113,7 @@ proc set_up as () {
     groups = {};
     game = {};
     ending = {};
+    brain.forget(ptrof(mind));
     popup = {};
     # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
     unit.Side side = orders.side;
@@ -290,6 +294,7 @@ proc kit_key as (^sdl.Event e) bool {
         if orders.side == unit.Side.BLUE { orders.side = RED; } else { orders.side = BLUE; }
         return true;
     }
+    if k == sdl.SDLK_F6 { brain.next(ptrof(mind), brain.other(orders.side)); return true; }
     if k == sdl.SDLK_F4 { popup.open = false; tools.show(ptrof(kit), not kit.open); return true; }
     if not kit.open then return false;
     if k >= sdl.SDLK_1 and k <= sdl.SDLK_9 { take_tool(@(.trust) cast(k - sdl.SDLK_1)); return true; }
@@ -433,6 +438,8 @@ proc play as () {
     popup.open = false;
     order.let_go(ptrof(orders));
     # run if declareof(DEBUG_TOOLS) { tools.forget(ptrof(kit)); }
+    # -- the other side gets its orders now, without a look at those of the player
+    brain.command(ptrof(mind), ptrof(units), ptrof(groups), ptrof(field), brain.other(orders.side));
     round.begin(ptrof(game), ptrof(units));
 }
 
@@ -691,7 +698,7 @@ proc show as (^sdl.Renderer ren) {
         tools_screen.show_map(ren, ptrof(kit), ptrof(field), ptrof(units), orders.side, camera, under, ready);
         tools_screen.show_panel(ren, ptrof(kit), mouse_x, mouse_y);
     }
-    draw.panels(ren, ptrof(field), under, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), mouse_x, mouse_y);
+    draw.panels(ren, ptrof(field), under, ptrof(game), ptrof(units), ptrof(orders), ptrof(popup), commanders.name(mind.who[sint(brain.other(orders.side))]), mouse_x, mouse_y);
     draw.draw_result(ren, ptrof(ending), ptrof(units), game.played, mouse_x, mouse_y);
 }
 
@@ -722,6 +729,7 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
     if not sdl.SetRenderVSync(ren, 1) then report.warn(@(.direct) ptrof("No vsync" 0));
 
     find_map(argc, argv);
+    brain.start(ptrof(mind));
     if not open_map(win, file) then return 1;
     bool shown = true;    # -- the last frame reached the screen
     u064 last = sdl.GetTicks();
@@ -738,8 +746,10 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
         if dt > 0.05 then dt = 0.05;
         bool playing = game.running;
         round.advance(ptrof(game), ptrof(units), ptrof(groups), ptrof(field), dt);
+        if playing then brain.watch(ptrof(mind), ptrof(units), ptrof(field));
         if playing and not game.running {
             group.settle(ptrof(groups), ptrof(units));
+            brain.settle(ptrof(mind), ptrof(units), ptrof(groups), ptrof(field));
             result.settle(ptrof(ending), ptrof(units));
         }
         if result.pass(ptrof(ending), dt) {

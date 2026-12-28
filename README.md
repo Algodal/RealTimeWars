@@ -56,13 +56,14 @@ to the test list in `CMakeLists.txt`.
 | P, then left clicks | patrol there and back through one point or more, 12 tiles in all, 24 for a truck. The way follows the cursor; Shift and left click fixes a bend without a point. Click the last point again to finish; Esc takes back a point or bend |
 | 1, 2 | when it shoots: return fire, shoot on sight |
 | 3, 4 | when it is losing: fall back, fight to the end |
-| F2 | command the other side (debug build only: for testing, there is no enemy AI yet) |
+| F2 | command the other side (debug build only) |
 | Space | play the round: every unit carries out its order, and shoots by its command |
 | Left click an empty tile out of reach | let go of the unit |
 | Mouse wheel | zoom toward the cursor |
 | WASD, arrows, middle-mouse drag | move the map |
 | F3 | the map editor, and back to playing (debug build only) |
 | F4 | the debug tools (debug build only) |
+| F6 | the next commander for the other side, or nobody (debug build only) |
 | F5 | start the map again, reading its file again |
 | F11 | fullscreen on and off |
 
@@ -82,6 +83,24 @@ map file stays as it is.
 
 While a tool is chosen hidden enemies are shown too, faded. A moved unit loses its order, and so does its
 group. How much one click heals or takes is `TOOL_STEP` in `src/rules.hen`.
+
+## The commanders
+
+The computer leads the side you do not command. Its commander gives an order to every unit that has none
+just before the round is played, and takes it back when the round is over. An order you gave with F2 stands.
+It uses the same orders as you and knows only what its units have seen, so hiding and ambushes work.
+
+| Commander | Style |
+|---|---|
+| Steady | in balance: attacks, two units to an enemy, keeps a third of a force of three or more back on guard, spares its wounded |
+| Hammer | straight at the closest enemy with everything, and fights to the end |
+| Fox | waits in hiding, strikes what comes near, likes easy prey, gets away early |
+
+All of it is numbers in `src/commanders.hen`: how far a unit goes for an enemy, how many go after the same one, how
+much a weak enemy attracts, when a unit counts as wounded, when it shoots, what it does when it is losing, how
+many stay on guard, whether it searches, whether it hides. A new commander is one more line there. `RED` and
+`BLUE` in the same file say who leads each side when the game starts. A commander gives orders to groups but
+does not make any yet.
 
 ## Winning
 
@@ -154,6 +173,8 @@ there stays.
 | `src/menu.hen` | what the unit menu offers and where (no SDL) |
 | `src/round.hen` | playing a round: units moving at the same time (rules, no SDL) |
 | `src/unit.hen` | the units on the map (rules, no SDL) |
+| `src/commanders.hen` | **the commanders and the numbers of their styles** |
+| `src/brain.hen` | how a commander thinks: whom to go for, where to search, when to wait (rules, no SDL) |
 | `src/result.hen` | winning and losing, and where the box that says so has its buttons (no SDL) |
 | `src/view.hen` | the camera: zoom, moving the map, pixels to tiles and back (no SDL) |
 | `src/draw.hen` | all drawing |

@@ -244,10 +244,10 @@ proc text as (^sdl.Renderer ren, r032 x, r032 y, r032 size, @(.ro, .nullterm) Ra
     sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
-# -- which round it is, and what to do
-proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side) {
+# -- which round it is, what to do, and who leads the other side
+proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side, @(.ro, .nullterm) Raw<^[data]> foe) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
-    sdl.FRect back = {24.0, 24.0, 470.0, 112.0};
+    sdl.FRect back = {24.0, 24.0, 470.0, 140.0};
     sdl.RenderFillRect(ren, ptrof(back));
     sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
     sdl.SetRenderScale(ren, 4.0, 4.0);
@@ -255,9 +255,13 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side) {
     sdl.SetRenderScale(ren, 1.0, 1.0);
     if r^.running { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Playing" 0)); }
     else { text(ren, 40.0, 78.0, 2.0, @(.direct) ptrof("Give orders, then SPACE" 0)); }
-    # run if declareof(DEBUG_TOOLS) { text(ren, 408.0, 106.0, 2.0, @(.direct) ptrof("F2 F4" 0)); }
+    # run if declareof(DEBUG_TOOLS) { text(ren, 408.0, 106.0, 2.0, @(.direct) ptrof("F2 F4" 0)); text(ren, 408.0, 134.0, 2.0, @(.direct) ptrof("F6" 0)); }
     if side == unit.Side.BLUE { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command BLUE" 0)); }
     else { text(ren, 40.0, 106.0, 2.0, @(.direct) ptrof("You command RED" 0)); }
+    sdl.SetRenderScale(ren, 2.0, 2.0);
+    if side == unit.Side.BLUE { sdl.RenderDebugTextFormat(ren, 20.0, 67.0, @(.direct) ptrof("RED: %s" 0), foe); }
+    else { sdl.RenderDebugTextFormat(ren, 20.0, 67.0, @(.direct) ptrof("BLUE: %s" 0), foe); }
+    sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
 # -- the unit under the cursor, if we see it
@@ -715,8 +719,8 @@ proc board as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^
 }
 
 # -- what lies on top of the map
-proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^unit.Units us, ^order.Orders o, ^menu.Menu n, r032 mx, r032 my) {
-    draw_round(ren, r, o^.side);
+proc panels as (^sdl.Renderer ren, ^map.Map m, map.Cell hover, ^round.Round r, ^unit.Units us, ^order.Orders o, ^menu.Menu n, @(.ro, .nullterm) Raw<^[data]> foe, r032 mx, r032 my) {
+    draw_round(ren, r, o^.side, foe);
     draw_ground(ren, m, hover);
     draw_info(ren, m, us, o^.side, hover);
     draw_menu(ren, n, us, mx, my);

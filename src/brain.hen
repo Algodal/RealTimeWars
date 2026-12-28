@@ -1,0 +1,419 @@
+# -- How a commander of the computer thinks. Before a round it gives an order to every unit of
+# -- its side that has none from the player. It gives the orders a player can give, and knows
+# -- only what its side has seen. The styles are in commanders.hen. Rules only, no SDL.
+# import module "./rules" as rules;
+# import module "./map" as map;
+# import module "./path" as path;
+# import module "./unit" as unit;
+# import module "./sight" as sight;
+# import module "./group" as group;
+# import module "./order" as order;
+# import module "./fire" as fire;
+# import module "./retreat" as retreat;
+# import module "./round" as round;
+# import module "./commanders" as commanders;
+
+# -- where an enemy was seen last. Its index is that of the unit
+type Trace as struct { bool known; map.Cell cell; };
+
+# -- what the commanders of both sides remember of this battle
+type Mind as struct {
+    [2 sint] who;                    # -- the commander of each side, or commanders.NONE
+    sint round;                      # -- how many rounds were played
+    [2 [map.MAX_ROWS [map.MAX_COLS sint]]] looked;    # -- the round a side looked into a tile last, 0: never
+    [unit.MAX_UNITS Trace] traces;
+    [unit.MAX_UNITS bool] mine;      # -- it has its order from its commander, not from the player
+    order.Orders pen;                # -- to give orders with, as the player does
+    # -- while giving them
+    [unit.MAX_UNITS sint] sent;      # -- how many units go after this enemy
+    [map.MAX_ROWS [map.MAX_COLS bool]] claimed;    # -- somebody searches here
+};
+
+proc start as (^Mind d) {
+    d^.who[sint(unit.Side.BLUE)] = commanders.BLUE;
+    d^.who[sint(unit.Side.RED)] = commanders.RED;
+}
+
+# -- another battle: only who commands stays
+proc forget as (^Mind d) {
+    d^.round = 0;
+    d^.looked = {};
+    d^.traces = {};
+    d^.mine = {};
+}
+
+proc other as (unit.Side s) unit.Side then return s == unit.Side.BLUE ? unit.Side.RED : unit.Side.BLUE;
+
+# -- the next commander for this side; after the last one nobody, then the first
+proc next as (^Mind d, unit.Side side) {
+    sint s = sint(side);
+    d^.who[s] = d^.who[s] == commanders.COUNT - 1 ? commanders.NONE : d^.who[s] + 1;
+}
+
+# -- a unit of this side can look into the tile from where it is
+proc looks as (^unit.Units us, unit.Side side, map.Cell c) bool {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        if u^.side == side and u^.health > 0 and unit.steps(u^.x, u^.y, c.x, c.y) <= rules.SEEN_FROM then return true;
+    }
+    return false;
+}
+
+# -- remember what both sides see now. Also while a round plays: an enemy may hide in it
+proc watch as (^Mind d, ^unit.Units us, ^map.Map m) {
+    for 0..<us^.count -> sint i {
+        ^unit.Unit u = ptrof(us^.all[i]);
+        ^Trace t = ptrof(d^.traces[i]);
+        if u^.health <= 0 { t^.known = false; continue; }
+        for -rules.SEEN_FROM..<rules.SEEN_FROM + 1 -> sint dy {
+            for -rules.SEEN_FROM..<rules.SEEN_FROM + 1 -> sint dx {
+                if unit.steps(dx, dy, 0, 0) > rules.SEEN_FROM or not map.inside(m, u^.x + dx, u^.y + dy) then continue;
+                d^.looked[sint(u^.side)][u^.y + dy][u^.x + dx] = d^.round + 1;
+            }
+        }
+        if sight.sees(us, m, other(u^.side), i) { t^ = {true, {u^.x, u^.y}}; }
+        else if t^.known and looks(us, other(u^.side), t^.cell) { t^.known = false; }    # -- it is not there any more
+    }
+}
+
+# -- the enemy this unit goes after, or NOBODY: a close one, or a weak one a bit further away. One
+# -- that enough others go after only when there is no other
+proc target as (^Mind d, ^commanders.Style s, ^unit.Units us, ^map.Map m, sint u) sint {
+    sint best = unit.NOBODY;
+    sint best_way = 0;
+    bool best_full = false;
+    for 0..<us^.count -> sint i {
+        ^unit.Unit it = ptrof(us^.all[i]);
+        if it^.side == us^.all[u].side or it^.health <= 0 or not sight.sees(us, m, us^.all[u].side, i) then continue;
+        if unit.apart(us, u, i) > s^.reach then continue;
+        bool full = d^.sent[i] >= s^.gang;
+        sint way = unit.apart(us, u, i) * 100 - (rules.HEALTH - it^.health) * s^.weak * 100 / rules.HEALTH;    # -- in hundredths of a tile
+        if best != unit.NOBODY {
+            if full and not best_full then continue;
+            if full == best_full and way >= best_way then continue;
+        }
+        best = i;
+        best_way = way;
+        best_full = full;
+    }
+    return best;
+}
+
+# -- where to search: any is false when there is nothing to search
+type Search as struct { bool any; bool trail; sint prey; map.Cell cell; };
+
+# -- where an enemy was seen last; else ground to hide on that nobody has looked into for the
+# -- longest time. The closest one, and one that nobody goes to yet, if it can be
+proc place as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) Search {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    path.Reach far;
+    path.explore(ptrof(far), m, group.travels(gs, us, u), me^.x, me^.y, path.CANNOT - 1);
+    Search best;
+    for 0..<us^.count -> sint i {
+        Trace t = d^.traces[i];
+        if us^.all[i].side == me^.side or not t.known or not path.can_reach(ptrof(far), t.cell.x, t.cell.y) then continue;
+        if d^.claimed[t.cell.y][t.cell.x] then continue;
+        if best.any and far.spent[t.cell.y][t.cell.x] >= far.spent[best.cell.y][best.cell.x] then continue;
+        best = {true, true, i, t.cell};
+    }
+    if best.any then return best;
+    bool best_claimed = false;
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.hides(m, x, y) or not path.can_reach(ptrof(far), x, y) then continue;
+            bool claimed = d^.claimed[y][x];
+            if best.any {
+                sint than = d^.looked[sint(me^.side)][best.cell.y][best.cell.x];
+                sint last = d^.looked[sint(me^.side)][y][x];
+                if claimed and not best_claimed then continue;
+                if claimed == best_claimed {
+                    if last > than then continue;
+                    if last == than and far.spent[y][x] >= far.spent[best.cell.y][best.cell.x] then continue;
+                }
+            }
+            best = {true, false, unit.NOBODY, {x, y}};
+            best_claimed = claimed;
+        }
+    }
+    return best;
+}
+
+# -- hunt there, or on the way there when it is too far. False: there is nothing to search
+proc search as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) bool {
+    Search to = place(d, us, gs, m, u);
+    if not to.any then return false;
+    ^order.Orders o = ptrof(d^.pen);
+    order.restart(o, us, gs, m, u);
+    unit.Hunt area = {order.area_at(o, us, gs, m, to.cell), order.area_size(o, us, gs)};
+    area.trail = to.trail;
+    area.prey = to.trail ? to.prey : 0;
+    area.last = to.cell;
+    # -- it knows the ground that was looked into since
+    ^[map.MAX_ROWS [map.MAX_COLS sint]] looked = ptrof(d^.looked[sint(us^.all[u].side)]);
+    sint since = looked^[to.cell.y][to.cell.x];
+    for area.centre.y - area.size..<area.centre.y + area.size + 1 -> sint y {
+        for area.centre.x - area.size..<area.centre.x + area.size + 1 -> sint x {
+            if not map.inside(m, x, y) then continue;
+            area.seen[y - area.centre.y + unit.HUNT_MOST][x - area.centre.x + unit.HUNT_MOST] = looked^[y][x] > since;
+        }
+    }
+    # -- the next unit searches somewhere else
+    for to.cell.y - area.size..<to.cell.y + area.size + 1 -> sint y {
+        for to.cell.x - area.size..<to.cell.x + area.size + 1 -> sint x {
+            if map.inside(m, x, y) and unit.steps(x, y, to.cell.x, to.cell.y) <= area.size then d^.claimed[y][x] = true;
+        }
+    }
+    order.hunt(o, us, gs, m, area);
+    return true;
+}
+
+# -- stay, or go into hiding when the commander likes that and it can be done in one round
+proc wait as (^Mind d, ^commanders.Style s, ^unit.Units us, ^group.Groups gs, ^map.Map m, sint u) {
+    ^unit.Unit me = ptrof(us^.all[u]);
+    if not s^.hides or path.hides(m, me^.x, me^.y) { order.hold(us, gs, u); return; }
+    path.Reach r;
+    path.explore(ptrof(r), m, group.travels(gs, us, u), me^.x, me^.y, me^.move);
+    map.Cell best = {me^.x, me^.y};
+    sint least = path.CANNOT;
+    for 0..<m^.rows -> sint y {
+        for 0..<m^.cols -> sint x {
+            if not path.hides(m, x, y) or r.spent[y][x] >= least or group.taken(gs, us, m, x, y, u) then continue;
+            least = r.spent[y][x];
+            best = {x, y};
+        }
+    }
+    order.hold(us, gs, u);
+    if least == path.CANNOT then return;
+    order.restart(ptrof(d^.pen), us, gs, m, u);
+    order.go(ptrof(d^.pen), us, gs, m, best.x, best.y);
+}
+
+# -- a round is about to begin: the orders of one side for it, if it has a commander
+proc command as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Side side) {
+    if d^.who[sint(side)] == commanders.NONE then return;
+    ^commanders.Style s = ptrof(commanders.all[d^.who[sint(side)]]);
+    watch(d, us, m);
+    d^.pen.side = side;
+    d^.sent = {};
+    d^.claimed = {};
+    sint units = 0;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == side and us^.all[i].health > 0 then units += 1;
+    }
+    sint stay = units * s^.guards / 100;
+    for 0..<us^.count -> sint u {
+        ^unit.Unit me = ptrof(us^.all[u]);
+        if me^.side != side or me^.health <= 0 then continue;
+        # -- a group is commanded through its leader. What the player ordered stands
+        if group.group_of(gs, u) != group.NONE and not group.is_leader(gs, u) then continue;
+        if order.has_order(us, u) then continue;
+        d^.mine[u] = true;
+        fire.choose(us, gs, u, s^.fire);
+        retreat.choose(us, gs, u, s^.losing);
+        if stay > 0 {
+            stay -= 1;
+            order.restart(ptrof(d^.pen), us, gs, m, u);
+            order.protect(ptrof(d^.pen), us, gs, m, unit.NOBODY, {me^.x, me^.y});
+            continue;
+        }
+        if me^.health <= s^.wounded { wait(d, s, us, gs, m, u); continue; }
+        sint foe = target(d, s, us, m, u);
+        if foe != unit.NOBODY {
+            order.restart(ptrof(d^.pen), us, gs, m, u);
+            order.aim(ptrof(d^.pen), us, gs, m, foe);
+            d^.sent[foe] += d^.pen.plan.count;
+            continue;
+        }
+        if s^.searches and search(d, us, gs, m, u) then continue;
+        wait(d, s, us, gs, m, u);
+    }
+}
+
+# -- the round is over. A commander thinks anew before the next one, so its orders end here
+proc settle as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m) {
+    watch(d, us, m);
+    d^.round += 1;
+    for 0..<us^.count -> sint u {
+        if d^.mine[u] and us^.all[u].health > 0 then order.clear(us, gs, u);
+        d^.mine[u] = false;
+    }
+}
+
+# export { Mind; start; forget; other; next; watch; command; settle; };
+
+# -- for the tests -------------------------------------------------------------
+sint STEADY as 0;
+sint HAMMER as 1;
+sint FOX    as 2;
+
+type Battle as struct { map.Map m; unit.Units us; group.Groups gs; Mind d; };
+Battle b;
+
+proc field as (sint blue, sint red) {
+    b = {};
+    map.clear(ptrof(b.m), 24, 14);
+    b.d.who[0] = blue;
+    b.d.who[1] = red;
+}
+
+proc man as (unit.Side side, sint x, sint y) sint {
+    sint u = unit.add(ptrof(b.us), ptrof(b.m), x, y);
+    b.us.all[u].side = side;
+    return u;
+}
+
+proc give as () {
+    command(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m), BLUE);
+    command(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m), RED);
+}
+
+# -- so many rounds, as the game plays them
+proc play as (sint rounds) {
+    for 0..<rounds {
+        give();
+        round.Round r;
+        round.begin(ptrof(r), ptrof(b.us));
+        for 0..<400 {
+            if not r.running then break;
+            round.advance(ptrof(r), ptrof(b.us), ptrof(b.gs), ptrof(b.m), 0.05);
+            watch(ptrof(b.d), ptrof(b.us), ptrof(b.m));
+        }
+        assert(not r.running);
+        group.settle(ptrof(b.gs), ptrof(b.us));
+        settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    }
+}
+
+# test "a unit is sent after the closest enemy, or a weak one a bit further away" in "brain" {
+    field(commanders.NONE, HAMMER);
+    sint near = man(BLUE, 8, 5);
+    sint weak = man(BLUE, 5, 5);
+    b.us.all[weak].health = 10;
+    sint r = man(RED, 12, 5);
+    give();
+    assert(b.us.all[r].chase == near and b.us.all[near].chase == unit.NOBODY);
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    assert(b.us.all[r].chase == unit.NOBODY);    # -- it thinks anew
+    b.d.who[1] = STEADY;
+    give();
+    assert(b.us.all[r].chase == weak);
+}
+
+# test "an order of the player stands" in "brain" {
+    field(commanders.NONE, HAMMER);
+    man(BLUE, 8, 5);
+    sint a = man(RED, 12, 5);
+    sint c = man(RED, 12, 8);
+    order.hold(ptrof(b.us), ptrof(b.gs), a);
+    b.us.all[c].guards = true;
+    b.us.all[c].ward = a;
+    give();
+    assert(b.us.all[a].chase == unit.NOBODY and b.us.all[c].chase == unit.NOBODY and b.us.all[c].guards);
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    assert(b.us.all[c].guards);
+}
+
+# test "enemies are shared out when enough go after one" in "brain" {
+    field(commanders.NONE, STEADY);
+    sint near = man(BLUE, 10, 5);
+    sint far = man(BLUE, 4, 5);
+    man(RED, 14, 4);    # -- one of the four stays on guard
+    for 5..<8 -> sint y { man(RED, 14, y); }
+    give();
+    sint on_near = 0;
+    sint on_far = 0;
+    sint guards = 0;
+    for 2..<6 -> sint i {
+        if b.us.all[i].chase == near then on_near += 1;
+        if b.us.all[i].chase == far then on_far += 1;
+        if b.us.all[i].guards then guards += 1;
+    }
+    assert(on_near == 2 and on_far == 1 and guards == 1);
+}
+
+# test "it does not know of a hidden enemy, but searches and finds it" in "brain" {
+    field(commanders.NONE, HAMMER);
+    map.fill(ptrof(b.m), 3, 3, 2, 2, map.Tile.FOREST);
+    map.fill(ptrof(b.m), 20, 10, 1, 1, map.Tile.FOREST);
+    sint blue = man(BLUE, 3, 3);
+    b.us.all[blue].health = 40;
+    sint r = man(RED, 18, 10);
+    give();
+    assert(b.us.all[r].chase == unit.NOBODY and b.us.all[r].hunts);
+    assert(unit.steps(b.us.all[r].hunt.centre.x, b.us.all[r].hunt.centre.y, 20, 10) == 0);    # -- the closest one first
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    play(14);
+    assert(b.us.all[blue].gone);
+}
+
+# test "it goes to where an enemy was seen last" in "brain" {
+    field(commanders.NONE, HAMMER);
+    map.fill(ptrof(b.m), 4, 5, 1, 1, map.Tile.FOREST);
+    map.fill(ptrof(b.m), 14, 5, 1, 1, map.Tile.FOREST);
+    sint blue = man(BLUE, 5, 5);
+    sint r = man(RED, 12, 5);
+    watch(ptrof(b.d), ptrof(b.us), ptrof(b.m));
+    b.us.all[blue].x = 4;    # -- it hides
+    give();
+    assert(b.us.all[r].hunts and b.us.all[r].hunt.trail and b.us.all[r].hunt.last.x == 5 and b.us.all[r].hunt.prey == blue);
+}
+
+# test "the fox waits in hiding and strikes what comes near" in "brain" {
+    field(commanders.NONE, FOX);
+    map.fill(ptrof(b.m), 13, 5, 1, 1, map.Tile.FOREST);
+    sint blue = man(BLUE, 2, 5);
+    sint r = man(RED, 15, 5);
+    play(3);
+    assert(b.us.all[r].x == 13 and b.us.all[r].y == 5 and b.us.all[blue].health == rules.HEALTH);
+    b.us.all[blue].x = 10;
+    b.us.all[blue].route = path.start(10, 5);
+    play(1);
+    assert(b.us.all[blue].health < rules.HEALTH);
+}
+
+# test "a wounded unit is not sent out, unless the commander does not care" in "brain" {
+    field(commanders.NONE, STEADY);
+    man(BLUE, 5, 5);
+    sint r = man(RED, 14, 5);
+    b.us.all[r].health = 20;
+    give();
+    assert(b.us.all[r].chase == unit.NOBODY and not b.us.all[r].hunts);
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    b.d.who[1] = HAMMER;
+    give();
+    assert(b.us.all[r].chase == 0 and b.us.all[r].losing == unit.Losing.FIGHT);
+}
+
+# test "a group is sent as one" in "brain" {
+    field(commanders.NONE, HAMMER);
+    sint blue = man(BLUE, 5, 5);
+    sint a = man(RED, 14, 5);
+    sint c = man(RED, 14, 6);
+    group.create(ptrof(b.gs), a);
+    group.join(ptrof(b.gs), ptrof(b.us), 0, c);
+    give();
+    assert(b.us.all[a].chase == blue and b.us.all[c].chase == blue and b.d.sent[blue] == 2);
+}
+
+# test "two commanders fight each other to an end" in "brain" {
+    field(HAMMER, STEADY);
+    map.fill(ptrof(b.m), 10, 3, 3, 5, map.Tile.FOREST);
+    for 3..<6 -> sint y { man(BLUE, 3, y); man(RED, 20, y); }
+    unit.become(ptrof(b.us.all[4]), TRUCK);
+    play(25);
+    sint blue = 0;
+    sint red = 0;
+    for 0..<b.us.count -> sint i {
+        if b.us.all[i].health <= 0 then continue;
+        if b.us.all[i].side == unit.Side.BLUE { blue += 1; } else { red += 1; }
+    }
+    assert(blue == 0 or red == 0);
+}
+
+# test "after the last commander nobody, then the first again" in "brain" {
+    Mind d;
+    start(ptrof(d));
+    assert(d.who[1] == commanders.RED and d.who[0] == commanders.BLUE);
+    for 0..<commanders.COUNT + 1 { next(ptrof(d), RED); }
+    assert(d.who[1] == commanders.RED);
+}

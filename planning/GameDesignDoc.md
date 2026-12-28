@@ -293,9 +293,20 @@ First numbers, to tune by playing:
 
 ### Winning and losing
 
-- A side loses when all its units are destroyed. It is checked at the end of a round. **(To test)**
-- Both sides losing their last units in the same round is a draw. **(To test)**
+- A side loses when all its units are destroyed. It is checked at the end of a round. **(Decided)**
+- Both sides losing their last units in the same round is a draw. **(Decided)**
 - Capturing or destroying a base as another way to win comes with the bases. **(Later)**
+
+### Enemy commanders
+
+- The computer has several commanders, each with its own style. How they think is one module, their styles
+  are numbers in another, so a new commander needs no new code. **(Decided)**
+- The first three are Steady (balanced), Hammer (all-out attack) and Fox (hides and ambushes). **(To test)**
+- A commander gives the same orders a player can give, and knows only what its side has seen. It does not
+  look at the player's orders for the round. **(To test)**
+- It thinks before every round: go for an enemy it sees, else search where one was seen last or could hide,
+  else wait. Some units may stay on guard, and wounded ones may be kept back. **(To test)**
+- Making groups, patrols, and choosing the commander in the map file. **(Later)**
 
 ### Testing without enemy AI
 
@@ -462,7 +473,7 @@ The game loop comes first, as small as possible.
 | 12 | Battles: machine gun, health, fall back and fight to the end, groups concentrating fire; tested on terrain | done |
 | 13 | Guard, then Patrol, then Hunt | done |
 | 14 | Saved maps (done), developer map editor (done), debug tools (done) | |
-| 15 | Winning and losing (to test), then enemy AI | |
+| 15 | Winning and losing (done), enemy commanders: the first three (to test) | |
 | 16 | Fuel, food, maintenance, bases: one at a time | |
 | 17 | Campaign, then the player map editor | |
 
