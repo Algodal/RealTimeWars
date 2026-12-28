@@ -13,7 +13,7 @@
         "CMAKE_C_COMPILER": "C:/msys64/ucrt64/bin/gcc.exe",
         "CMAKE_CXX_COMPILER": "C:/msys64/ucrt64/bin/g++.exe",
         "HEN_C_TOOLCHAIN": "C:/msys64/ucrt64",
-        "HEN_ROOT": "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.4.0-windows-x64-release"
+        "HEN_ROOT": "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.4.1-windows-x64-release"
       }
     },
     { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",   "SDL3_LINKAGE": "shared" } },
