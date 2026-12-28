@@ -43,6 +43,7 @@ proc show_map as (^sdl.Renderer ren, ^tools.Tools t, ^map.Map m, ^unit.Units us,
         sdl.FColor c = draw.side_colour(u^.side);
         c.a = 0.5;
         draw.shape(ren, u^.kind, x, y, v.tile * 0.34, c);
+        draw.draw_name(ren, u^.kind, x, y, v.tile);
         draw.draw_strength(ren, x, y, v.tile, u^.shown);
     }
     if not ready or not map.inside(m, hover.x, hover.y) then return;

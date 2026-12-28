@@ -44,6 +44,7 @@ proc show_map as (^sdl.Renderer ren, ^mapfile.Sheet s, ^editor.Editor e, view.Vi
         r032 x = view.left_of(v, u^.x) + v.tile * 0.5;
         r032 y = view.top_of(v, u^.y) + v.tile * 0.5;
         draw.shape(ren, u^.kind, x, y, v.tile * 0.34, draw.side_colour(u^.side));
+        draw.draw_name(ren, u^.kind, x, y, v.tile);
         draw.draw_strength(ren, x, y, v.tile, u^.health);
     }
     if not off_panel or not map.inside(ptrof(s^.field), hover.x, hover.y) then return;

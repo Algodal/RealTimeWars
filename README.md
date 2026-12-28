@@ -1,6 +1,29 @@
 # RTW
 
+A small tile strategy game where both sides move at once: give your orders, press Space, and watch the
+round play out. Written in [Hen](https://henlang.github.io/Manual/), drawn with [SDL3](https://libsdl.org).
+
+![A round about to start](screenshot.png)
+
+`INF` is infantry, `TRK` a truck. The number is a unit's health. How to play: [HOW_TO_PLAY.txt](HOW_TO_PLAY.txt),
+and every key under Controls below.
+
 ## Build
+
+You need, on Windows:
+
+- the [Hen package](https://algodal.itch.io/hen-programming-language), 0.4.3 or newer, unpacked anywhere
+- CMake 3.27 or newer, and MSYS2 with its UCRT64 GCC, Clang and Ninja in `C:/msys64`
+  (heni, which reads SDL's headers, uses the C headers of both)
+- SDL3's MinGW development files in `C:/Program Files (x86)/SDL3`, or `-DSDL3_ROOT=<folder>`
+
+Say where Hen is, once, in a file `local.cmake` in this folder (git ignores it):
+
+```
+set(HEN_ROOT "C:/tools/hen-0.4.3-windows-x64-release" CACHE PATH "Unpacked Hen package" FORCE)
+```
+
+Then:
 
 ```
 cmake --preset debug            # or release, static-debug, static-release
@@ -8,22 +31,22 @@ cmake --build --preset debug
 build\debug\rtw.exe             # or: cmake --build --preset debug --target run
 ```
 
-- `debug` / `release`: SDL3 and SDL3_image as DLLs from `C:/Program Files (x86)`, copied beside `rtw.exe`.
-- `static-debug` / `static-release`: SDL3 and SDL3_image built from source (git tags `SDL3_TAG`,
-  `SDL3_IMAGE_TAG`) into `.a` files and linked into `rtw.exe`; no SDL DLLs. To build from a local
-  checkout instead of downloading: `-DFETCHCONTENT_SOURCE_DIR_SDL3=<dir>`.
+- `debug` has the map editor and the debug tools; `release` leaves them out.
+- `static-debug` / `static-release` build SDL3 from source (git tag `SDL3_TAG`) into `rtw.exe`, with no DLL.
+  To use a local checkout instead of downloading: `-DFETCHCONTENT_SOURCE_DIR_SDL3=<folder>`.
+- `cmake --build --preset release --target package_game` makes the zip for players in `build/release`.
+
+Linux is not set up yet: `external/` and `cmake/HenExternal.cmake` name Windows files.
 
 heni writes the Hen bindings to `build/<preset>/bindings`. Import them by name,
 dropping the C prefix with `.unprefix`:
 `# import module "SDL_render" !(.unprefix="SDL_") as render;` then `render.RenderClear(...)`.
 Point the editor's module path there.
 
-The Hen toolchain is `HEN_ROOT` in `CMakePresets.json` (an unpacked Hen package).
-
 ## Adding a C library
 
 1. `external/<name>.cmake` with a `hen_external(<name> ...)` call (see `cmake/HenExternal.cmake`
-   for the options and `external/sdl3*.cmake` for both a prebuilt and a from-source example).
+   for the options and `external/sdl3.cmake` for both a prebuilt and a from-source example).
 2. `include()` it in `external/CMakeLists.txt`, after the libraries it `REQUIRES`.
 3. Add `<name>` to `EXTERNALS` in `CMakeLists.txt`.
 
@@ -188,3 +211,7 @@ there stays.
 
 The design is in `planning/GameDesignDoc.md`. `planning/draft1.hen` is the first quick draft, kept
 to look at; it is not built.
+
+## License
+
+MIT, see [LICENSE](LICENSE). SDL3 has its own: [external/SDL3-LICENSE.txt](external/SDL3-LICENSE.txt).

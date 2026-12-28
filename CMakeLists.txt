@@ -5,8 +5,13 @@ project(RTW VERSION 0.1.0 LANGUAGES NONE)
 
 # --- Hen toolchain ------------------------------------------------------------
 # HEN_ROOT: an unpacked Hen package (bin/henc.exe, bin/heni.exe, share/cmake/Hen).
-set(HEN_ROOT "C:/Users/alric/projects/HEN/Compiler/dist/hen-0.4.3-windows-x64-release"
-    CACHE PATH "Unpacked Hen package")
+# Say where it is with -DHEN_ROOT=<folder>, the environment variable HEN_ROOT, or
+# set(HEN_ROOT "<folder>") in local.cmake, a file of your own that git ignores.
+set(HEN_ROOT "$ENV{HEN_ROOT}" CACHE PATH "Unpacked Hen package")
+include("${CMAKE_SOURCE_DIR}/local.cmake" OPTIONAL)
+if(NOT EXISTS "${HEN_ROOT}/share/cmake/Hen")
+    message(FATAL_ERROR "No Hen package at HEN_ROOT='${HEN_ROOT}': see README.md, Build")
+endif()
 # a new HEN_ROOT: find henc and heni in it again
 string(FIND "${HENC}" "${HEN_ROOT}/" _in_root)
 if(HENC AND NOT _in_root EQUAL 0)
@@ -28,6 +33,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(RTW_HEN_OPTIONS -O2 --release)
+    if(WIN32)
+        list(APPEND RTW_HEN_OPTIONS "--linker=--subsystem windows")    # no console window
+    endif()
 else()
     set(RTW_HEN_OPTIONS -g --define=EDITOR --define=DEBUG_TOOLS)    # the map editor and the debug tools are left out of release
 endif()
@@ -37,7 +45,7 @@ list(REMOVE_ITEM RTW_SOURCES "${CMAKE_SOURCE_DIR}/src/main.hen")
 
 hen_game(rtw
     SOURCES     src/main.hen ${RTW_SOURCES}    # the root first
-    EXTERNALS   sdl3 sdl3_image
+    EXTERNALS   sdl3
     MODULE_PATH src
     OPTIONS     ${RTW_HEN_OPTIONS})
 
@@ -77,3 +85,21 @@ add_custom_target(run
     DEPENDS rtw
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     USES_TERMINAL)
+
+# --- The package for players: cmake --build --preset release --target package_game ---
+set(RTW_PACKAGE "rtw-${PROJECT_VERSION}-windows-x64")
+set(RTW_PACKAGE_DIR "${CMAKE_BINARY_DIR}/${RTW_PACKAGE}")
+set(RTW_PACKAGE_DLLS)
+if(SDL3_LINKAGE STREQUAL "shared")
+    set(RTW_PACKAGE_DLLS "${CMAKE_BINARY_DIR}/SDL3.dll")
+endif()
+add_custom_target(package_game
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${RTW_PACKAGE_DIR}" "${RTW_PACKAGE_DIR}.zip"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${RTW_PACKAGE_DIR}/maps"
+    COMMAND ${CMAKE_COMMAND} -E copy "$<IF:$<BOOL:${WIN32}>,${CMAKE_BINARY_DIR}/rtw.exe,${CMAKE_BINARY_DIR}/rtw>"
+            ${RTW_PACKAGE_DLLS} "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/HOW_TO_PLAY.txt" "${RTW_PACKAGE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/external/SDL3-LICENSE.txt" "${RTW_PACKAGE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy ${RTW_MAPS} "${RTW_PACKAGE_DIR}/maps"
+    COMMAND ${CMAKE_COMMAND} -E chdir "${CMAKE_BINARY_DIR}" ${CMAKE_COMMAND} -E tar cf "${RTW_PACKAGE}.zip" --format=zip "${RTW_PACKAGE}"
+    DEPENDS rtw rtw_maps
+    VERBATIM)

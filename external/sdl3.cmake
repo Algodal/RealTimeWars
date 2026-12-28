@@ -8,16 +8,11 @@ set(SDL3_ROOT "C:/Program Files (x86)/SDL3" CACHE PATH "SDL3 install prefix (inc
 set(SDL3_TAG "release-3.4.22" CACHE STRING "SDL3 git tag built in static mode")
 
 if(SDL3_LINKAGE STREQUAL "shared")
-    # Vulkan first, then SDL (SDL.h is an umbrella: a module importing the
-    # others), then SDL_vulkan.h, which SDL.h leaves out
     hen_external(sdl3
-        ROOT         "${SDL3_ROOT}"
-        INCLUDE_DIRS include "${VULKAN_INCLUDE_DIR}"
-        HEADERS      "${VULKAN_INCLUDE_DIR}/vulkan/vulkan.h"
-                     "${SDL3_ROOT}/include/SDL3/SDL.h"
-                     "${SDL3_ROOT}/include/SDL3/SDL_vulkan.h"
-        LIBS         lib/libSDL3.dll.a "${VULKAN_LIBRARY}"
-        DLLS         bin/SDL3.dll)
+        ROOT    "${SDL3_ROOT}"
+        HEADERS SDL3/SDL.h
+        LIBS    lib/libSDL3.dll.a
+        DLLS    bin/SDL3.dll)
 elseif(SDL3_LINKAGE STREQUAL "static")
     enable_language(C)
     include(FetchContent)
@@ -34,11 +29,9 @@ elseif(SDL3_LINKAGE STREQUAL "static")
         GIT_PROGRESS   TRUE)
     FetchContent_MakeAvailable(SDL3)
     hen_external(sdl3
-        INCLUDE_DIRS "${sdl3_SOURCE_DIR}/include" "${VULKAN_INCLUDE_DIR}"
-        HEADERS      "${VULKAN_INCLUDE_DIR}/vulkan/vulkan.h"
-                     "${sdl3_SOURCE_DIR}/include/SDL3/SDL.h"
-                     "${sdl3_SOURCE_DIR}/include/SDL3/SDL_vulkan.h"
-        LIBS         SDL3::SDL3-static "${VULKAN_LIBRARY}"
+        INCLUDE_DIRS "${sdl3_SOURCE_DIR}/include"
+        HEADERS      SDL3/SDL.h
+        LIBS         SDL3::SDL3-static
         # what a static SDL3 uses from Windows
         SYSTEM_LIBS  kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version
                      uuid advapi32 setupapi shell32 hid cfgmgr32 dinput8)
