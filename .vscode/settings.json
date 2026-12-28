@@ -1,10 +1,10 @@
 {
     // RTW builds with the Hen package made from Compiler main (it has !(.unprefix)).
-    "hen.compilerPath": "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.2-windows-x64-release\\bin\\henc.exe",
-    "hen.serverPath": "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.2-windows-x64-release\\bin\\hls.exe",
+    "hen.compilerPath": "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.3-windows-x64-release\\bin\\henc.exe",
+    "hen.serverPath": "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.3-windows-x64-release\\bin\\hls.exe",
     // CommonLibrary, and the SDL bindings heni writes (made by: cmake --build --preset debug)
     "hen.modulePaths": [
-        "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.2-windows-x64-release\\lib\\hen\\CommonLibrary",
+        "C:\\Users\\alric\\projects\\HEN\\Compiler\\dist\\hen-0.3.3-windows-x64-release\\lib\\hen\\CommonLibrary",
         "build/debug/bindings"
     ],
     // link SDL3 and SDL3_image (their DLLs are copied into build/debug by CMake)
