@@ -3,6 +3,8 @@
 A small tile strategy game where both sides move at once: give your orders, press Space, and watch the
 round play out. Written in [Hen](https://henlang.github.io/Manual/), drawn with [SDL3](https://libsdl.org).
 
+**[Download the game on itch.io](https://algodal.itch.io/rtw-real-time-wars-proof-of-concept-game)** (free, Windows)
+
 ![A round about to start](screenshot.png)
 
 `INF` is infantry, `TRK` a truck. The number is a unit's health. How to play: [HOW_TO_PLAY.txt](HOW_TO_PLAY.txt),
