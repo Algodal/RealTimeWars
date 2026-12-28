@@ -20,7 +20,12 @@ type Spot as struct {
     sint health;
 };
 
-type Change as struct { sint x, y, stroke; Spot before; };
+# -- a side of the map, where columns or rows are added and removed
+type Edge as enum { LEFT, RIGHT, TOP, BOTTOM };
+
+# -- one tile was changed, or a line of tiles was added or removed at an edge
+type What as enum { TILE, ADDED, REMOVED };
+type Change as struct { sint x, y, stroke; Spot before; What what; Edge edge; };
 
 type Editor as struct {
     Brush brush;
@@ -107,14 +112,81 @@ proc paint as (^Editor e, ^mapfile.Sheet s, sint x, sint y) {
     if same(old, new) then return;
     # -- the first tile that changes begins the stroke
     if e^.count == 0 or newest(e)^.stroke != e^.stroke or not e^.painting {
-        if e^.saved > e^.stroke then e^.saved = -1;    # -- what was saved had been taken back
-        e^.stroke += 1;
+        begin(e);
         e^.painting = true;
     }
+    record(e, {x, y, e^.stroke, old});
+    put(s, x, y, new);
+}
+
+proc begin as (^Editor e) {
+    if e^.saved > e^.stroke then e^.saved = -1;    # -- what was saved had been taken back
+    e^.stroke += 1;
+}
+
+proc record as (^Editor e, Change c) {
     if e^.count == KEPT { e^.first = e^.first == KEPT - 1 ? 0 : e^.first + 1; e^.count -= 1; }
     e^.count += 1;
-    newest(e)^ = {x, y, e^.stroke, old};
-    put(s, x, y, new);
+    newest(e)^ = c;
+}
+
+# -- there is room for another line at this edge, or a line that can go
+proc can_resize as (^mapfile.Sheet s, Edge edge, bool more) bool {
+    bool wide = edge == Edge.LEFT or edge == Edge.RIGHT;
+    sint now = wide ? s^.field.cols : s^.field.rows;
+    return more ? now < (wide ? map.MAX_COLS : map.MAX_ROWS) : now > 1;
+}
+
+# -- add or remove so many columns or rows at this edge, as one stroke. How many there were
+proc resize as (^Editor e, ^mapfile.Sheet s, Edge edge, bool more, sint lines) sint {
+    release(e);
+    sint done = 0;
+    for 0..<lines {
+        if not can_resize(s, edge, more) then break;
+        if done == 0 then begin(e);
+        if not more then empty_line(e, s, edge);
+        move_edge(s, edge, more);
+        record(e, {.stroke = e^.stroke, .what = more ? What.ADDED : What.REMOVED, .edge = edge});
+        done += 1;
+    }
+    return done;
+}
+
+# -- what is on a line that goes is recorded like any other change, so undo brings it back
+proc empty_line as (^Editor e, ^mapfile.Sheet s, Edge edge) {
+    bool wide = edge == Edge.LEFT or edge == Edge.RIGHT;
+    for 0..<(wide ? s^.field.rows : s^.field.cols) -> sint i {
+        sint x = wide ? (edge == Edge.LEFT ? 0 : s^.field.cols - 1) : i;
+        sint y = wide ? i : (edge == Edge.TOP ? 0 : s^.field.rows - 1);
+        Spot old = spot_at(s, x, y);
+        Spot none = {map.Tile.PLAIN};
+        if same(old, none) then continue;
+        record(e, {x, y, e^.stroke, old});
+        put(s, x, y, none);
+    }
+}
+
+# -- a line of plain comes at this edge, or its line goes. All the rest stays together
+proc move_edge as (^mapfile.Sheet s, Edge edge, bool more) {
+    map.Map old = s^.field;
+    sint by = more ? 1 : -1;
+    sint dx = edge == Edge.LEFT ? by : 0;
+    sint dy = edge == Edge.TOP ? by : 0;
+    bool wide = edge == Edge.LEFT or edge == Edge.RIGHT;
+    map.clear(ptrof(s^.field), old.cols + (wide ? by : 0), old.rows + (wide ? 0 : by));
+    for 0..<s^.field.rows -> sint y {
+        for 0..<s^.field.cols -> sint x {
+            map.Tile t = map.tile_at(ptrof(old), x - dx, y - dy);
+            if t != map.Tile.NONE then s^.field.tiles[y][x] = t;
+        }
+    }
+    for 0..<s^.units.count -> sint i {
+        ^unit.Unit u = ptrof(s^.units.all[i]);
+        u^.x += dx;
+        u^.y += dy;
+        u^.route = path.start(u^.x, u^.y);
+        u^.post = {u^.x, u^.y};
+    }
 }
 
 proc newest as (^Editor e) ^Change {
@@ -152,7 +224,7 @@ proc undo as (^Editor e, ^mapfile.Sheet s) {
     loop e^.count > 0 {
         Change c = newest(e)^;
         if c.stroke != last then break;
-        put(s, c.x, c.y, c.before);
+        if c.what == What.TILE { put(s, c.x, c.y, c.before); } else { move_edge(s, c.edge, c.what == What.REMOVED); }
         e^.count -= 1;
     }
     e^.stroke -= 1;
@@ -167,7 +239,7 @@ proc fresh as (^Editor e) {
     e^.count = 0;
 }
 
-# export { Brush; BRUSHES; Editor; unsaved; fits; press; drag; release; undo; fresh; };
+# export { Edge; can_resize; resize; Brush; BRUSHES; Editor; unsaved; fits; press; drag; release; undo; fresh; };
 
 # -- for the tests: a blank map
 proc blank_sheet as (^mapfile.Sheet s, sint cols, sint rows) {
@@ -272,4 +344,64 @@ proc blank_sheet as (^mapfile.Sheet s, sint cols, sint rows) {
     assert(map.tile_at(ptrof(s.field), 0, 0) == map.Tile.FOREST);
     undo(ptrof(e), ptrof(s));
     assert(map.tile_at(ptrof(s.field), 0, 0) == map.Tile.FOREST and unsaved(ptrof(e)));
+}
+
+# test "a line can be added at every side, and the map stays together" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = MOUNTAIN;
+    press(ptrof(e), ptrof(s), 5, 4);
+    e.brush = RED_INFANTRY;
+    press(ptrof(e), ptrof(s), 5, 4);
+    assert(resize(ptrof(e), ptrof(s), LEFT, true, 1) == 1 and resize(ptrof(e), ptrof(s), TOP, true, 5) == 5);
+    assert(resize(ptrof(e), ptrof(s), RIGHT, true, 1) == 1 and resize(ptrof(e), ptrof(s), BOTTOM, true, 1) == 1);
+    assert(s.field.cols == 14 and s.field.rows == 14);
+    assert(map.tile_at(ptrof(s.field), 6, 9) == map.Tile.MOUNTAIN and map.tile_at(ptrof(s.field), 0, 0) == map.Tile.PLAIN and map.tile_at(ptrof(s.field), 13, 13) == map.Tile.PLAIN);
+    assert(unit.unit_at(ptrof(s.units), 6, 9) == 0 and s.units.all[0].route.count == 1 and s.units.all[0].route.cells[0].x == 6 and s.units.all[0].post.y == 9);
+    for 0..<4 { undo(ptrof(e), ptrof(s)); }
+    assert(s.field.cols == 12 and s.field.rows == 8 and unit.unit_at(ptrof(s.units), 5, 4) == 0);
+}
+
+# test "what is on a removed line goes, and undo brings it back" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 12, 8);
+    Editor e;
+    e.brush = FOREST;
+    press(ptrof(e), ptrof(s), 0, 0);
+    drag(ptrof(e), ptrof(s), 11, 0);
+    drag(ptrof(e), ptrof(s), 11, 7);
+    drag(ptrof(e), ptrof(s), 0, 7);
+    drag(ptrof(e), ptrof(s), 0, 0);    # -- a frame of forest
+    release(ptrof(e));
+    e.brush = RED_INFANTRY;
+    [4 map.Cell] corners = {{0, 0}, {11, 0}, {11, 7}, {0, 7}};
+    for 0..<4 -> sint i { press(ptrof(e), ptrof(s), corners[i].x, corners[i].y); }
+    s.units.all[unit.unit_at(ptrof(s.units), 11, 7)].health = 30;
+    e.saved = e.stroke;
+    for 0..<4 -> sint i {
+        assert(resize(ptrof(e), ptrof(s), @(.trust) cast(i), false, 2) == 2 and unsaved(ptrof(e)));
+    }
+    assert(s.field.cols == 8 and s.field.rows == 4 and s.units.count == 0 and map.tile_at(ptrof(s.field), 0, 0) == map.Tile.PLAIN);
+    for 0..<4 { undo(ptrof(e), ptrof(s)); }
+    assert(s.field.cols == 12 and s.field.rows == 8 and s.units.count == 4 and not unsaved(ptrof(e)));
+    for 0..<8 -> sint y {
+        for 0..<12 -> sint x {
+            bool rim = x == 0 or y == 0 or x == 11 or y == 7;
+            assert(map.tile_at(ptrof(s.field), x, y) == (rim ? map.Tile.FOREST : map.Tile.PLAIN));
+        }
+    }
+    assert(s.units.all[unit.unit_at(ptrof(s.units), 11, 7)].health == 30);
+}
+
+# test "a map has from 1 to 64 columns and rows" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 62, 3);
+    Editor e;
+    assert(resize(ptrof(e), ptrof(s), LEFT, true, 5) == 2 and s.field.cols == 64);
+    assert(resize(ptrof(e), ptrof(s), RIGHT, true, 5) == 0 and e.stroke == 1);
+    assert(resize(ptrof(e), ptrof(s), TOP, false, 5) == 2 and s.field.rows == 1 and not can_resize(ptrof(s), BOTTOM, false));
+    undo(ptrof(e), ptrof(s));
+    undo(ptrof(e), ptrof(s));
+    assert(s.field.cols == 62 and s.field.rows == 3 and not unsaved(ptrof(e)));
 }

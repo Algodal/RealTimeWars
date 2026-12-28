@@ -1,5 +1,6 @@
 # -- RTW: the window, the input and the main loop.
 # import module "SDL" !(.unprefix="SDL_", .dissolve=1) as sdl;
+# import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./mapfile" as mapfile;
 # import module "./view" as view;
@@ -19,6 +20,7 @@
 # -- release build: every call from the game is inside a # run if declareof(EDITOR)
 # import module "./editor" as editor;
 # import module "./edit_screen" as edit_screen;
+# import module "./file_window" as file_window;
 
 # -- the game is drawn at this size, then scaled to any window in the same shape
 sint SCREEN_W as 1920;
@@ -35,7 +37,8 @@ view.View camera;
 mapfile.Sheet sheet;    # -- the map as it is set up, before anybody moved
 mapfile.Sheet incoming; # -- what is being read from a file
 [1024 data] file_text;
-mapfile.Text file;      # -- the map file being played
+mapfile.Text file;      # -- the map file being played, or the last one there was
+bool named;             # -- false: the map is a new one and in no file yet
 
 # -- what the player is holding down
 type Held as struct {
@@ -52,9 +55,9 @@ bool quit;
 
 # -- play this map file from its beginning. When it cannot be read the player is told why, and
 # -- the map that was there stays. False then
-proc open_map as (^sdl.Window win) bool {
+proc open_map as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> from) bool {
     u064 size = 0;
-    var bytes = sdl.LoadFile(file, ptrof(size));
+    var bytes = sdl.LoadFile(from, ptrof(size));
     if bytes == 0 {
         report.fatal(@(.direct) ptrof("RTW could not open the map" 0));
         return false;
@@ -62,17 +65,35 @@ proc open_map as (^sdl.Window win) bool {
     defer sdl.free(bytes);
     @(.ro) ^[size data] text = @(.trust) cast(bytes);
     if not mapfile.read(text, ptrof(incoming)) {
-        report.map_wrong(file, incoming.line, incoming.wrong);
+        report.map_wrong(from, incoming.line, incoming.wrong);
         return false;
     }
     sheet = incoming;
     # run if declareof(EDITOR) { editor.fresh(ptrof(desk)); }
     set_up();
+    now_at(win, from);
+    return true;
+}
+
+# -- the map is in this file from now on
+proc now_at as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> where) {
+    if where != file then sdl.strlcpy(Raw(ptrof(file_text)), where, sizeof(file_text));
+    file = @(.trust) cast(ptrof(file_text));
+    named = true;
+    show_title(win);
+}
+
+proc show_title as (^sdl.Window win) {
     [mapfile.NAME + 8 data] title;
     sdl.snprintf(Raw(ptrof(title)), sizeof(title), @(.direct) ptrof("RTW - %s" 0), Raw(ptrof(sheet.name)));
     @(.ro, .nullterm) Raw<^[data]> shown = @(.trust) cast(ptrof(title));
     if not sdl.SetWindowTitle(win, shown) then report.warn(@(.direct) ptrof("No window title" 0));
-    return true;
+}
+
+# -- from the beginning again, reading the file again. A new map has no file yet
+proc again as (^sdl.Window win) {
+    if not named { set_up(); return; }
+    if leave(win, STAY) then open_map(win, file);
 }
 
 # -- everything as it is at the beginning of the map
@@ -93,43 +114,113 @@ proc set_up as () {
 editor.Editor desk;
 bool editing;
 
-# -- write the map to its file. First to another one beside it, so that the file is never
+# -- what to do once the map is saved
+type After as enum { STAY, QUIT, OPEN, NEW };
+After after;
+
+# -- write the map to this file. First to another one beside it, so that the file is never
 # -- left half written. False when it did not work
-proc save as () bool {
+proc save_to as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> where) bool {
     mapfile.Page page;
     mapfile.write(ptrof(sheet), ptrof(page));
     [1032 data] room;
-    sdl.snprintf(Raw(ptrof(room)), sizeof(room), @(.direct) ptrof("%s.new" 0), file);
+    sdl.snprintf(Raw(ptrof(room)), sizeof(room), @(.direct) ptrof("%s.new" 0), where);
     @(.ro, .nullterm) Raw<^[data]> beside = @(.trust) cast(ptrof(room));
-    if not sdl.SaveFile(beside, Raw(ptrof(page.text)), cast<u064>(page.size)) or not sdl.RenamePath(beside, file) {
+    if not sdl.SaveFile(beside, Raw(ptrof(page.text)), cast<u064>(page.size)) or not sdl.RenamePath(beside, where) {
         report.fatal(@(.direct) ptrof("RTW could not save the map" 0));
         return false;
     }
     desk.saved = desk.stroke;
+    now_at(win, where);
     return true;
 }
 
-# -- changes are about to be lost: ask. False when the player wants to stay
-proc may_leave as (^sdl.Window win) bool {
-    if not editor.unsaved(ptrof(desk)) then return true;
-    [3 sdl.MessageBoxButtonData] buttons;
-    buttons[0] = {sdl.MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, @(.direct) ptrof("Save" 0)};
-    buttons[1] = {0, 2, @(.direct) ptrof("Do not save" 0)};
-    buttons[2] = {sdl.MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 3, @(.direct) ptrof("Cancel" 0)};
-    sdl.MessageBoxData box;
-    box.flags = sdl.MESSAGEBOX_WARNING;
-    box.window = win;
-    box.title = @(.direct) ptrof("RTW" 0);
-    box.message = @(.direct) ptrof("The map has changes that are not saved." 0);
-    box.numbuttons = 3;
-    box.buttons = Raw(ptrof(buttons[0]));
-    s032 answer = 3;
-    if not sdl.ShowMessageBox(Raw(ptrof(box)), Raw(ptrof(answer))) {
-        report.warn(@(.direct) ptrof("Could not ask whether to save" 0));
-        return false;
+# -- a new map has no file yet: ask for one. False: it is not saved, or not yet
+proc save as (^sdl.Window win) bool {
+    if named then return save_to(win, file);
+    save_as(win);
+    return false;
+}
+
+# -- file still names the last file, also when the map is a new one: the windows start there
+proc save_as as (^sdl.Window win) {
+    if named { file_window.save(win, file); return; }
+    [1040 data] room;
+    folder(ptrof(room));
+    sdl.strlcat(Raw(ptrof(room)), @(.direct) ptrof("new map.txt" 0), sizeof(room));
+    file_window.save(win, @(.trust) cast(ptrof(room)));
+}
+
+proc open_other as (^sdl.Window win) {
+    [1040 data] room;
+    folder(ptrof(room));
+    file_window.open(win, @(.trust) cast(ptrof(room)));
+}
+
+# -- the folder of the last file, with the slash at its end
+proc folder as (^[1040 data] room) {
+    sdl.strlcpy(Raw(room), file, 1040);
+    sint end = 0;
+    for 0..<1040 -> sint i {
+        if room^[i] == 0 then break;
+        if room^[i] == 0c"/" or room^[i] == 0c"\\" then end = i + 1;
     }
-    if answer == 1 then return save();
-    return answer == 2;
+    room^[end] = 0;
+}
+
+# -- the player chose a file, or did not
+proc chose as (^sdl.Window win, ^sdl.Event e) {
+    file_window.Asked was = file_window.take(e);
+    After next = after;
+    after = STAY;
+    if was == file_window.Asked.OPEN { open_map(win, file_window.chosen()); return; }
+    if was != file_window.Asked.SAVE then return;
+    # -- the window asked about replacing a file, but not about the name with .txt
+    if file_window.add_ending() and sdl.GetPathInfo(file_window.chosen(), 0) {
+        [4 mapfile.Text] labels = {@(.direct) ptrof("Replace it" 0), @(.direct) ptrof("Cancel" 0), 0, 0};
+        if report.ask(win, @(.direct) ptrof("There is a file with this name and .txt already." 0), ptrof(labels), 2) != 0 then return;
+    }
+    if save_to(win, file_window.chosen()) then go_on(win, next);
+}
+
+proc go_on as (^sdl.Window win, After next) {
+    if next == After.QUIT then quit = true;
+    if next == After.OPEN then open_other(win);
+    if next == After.NEW then new_map(win);
+}
+
+# -- an empty map, in a size the player chooses
+proc new_map as (^sdl.Window win) {
+    [3 [32 data]] sizes;
+    [4 mapfile.Text] labels;
+    for 0..<3 -> sint i {
+        sdl.snprintf(Raw(ptrof(sizes[i])), sizeof(sizes[i]), @(.direct) ptrof("%d x %d" 0), rules.new_maps[i].cols, rules.new_maps[i].rows);
+        labels[i] = @(.trust) cast(ptrof(sizes[i]));
+    }
+    labels[3] = @(.direct) ptrof("Cancel" 0);
+    sint size = report.ask(win, @(.direct) ptrof("How large is the new map? Its sides can be moved later." 0), ptrof(labels), 4);
+    if size == 3 then return;
+    sheet = {};
+    map.clear(ptrof(sheet.field), rules.new_maps[size].cols, rules.new_maps[size].rows);
+    sdl.strlcpy(Raw(ptrof(sheet.name)), @(.direct) ptrof("New map" 0), sizeof(sheet.name));
+    named = false;
+    editor.fresh(ptrof(desk));
+    set_up();
+    show_title(win);
+}
+
+# -- changes are about to be lost: ask. False when the player wants to stay, or has to choose
+# -- a file first: then next is done after it is saved
+proc may_leave as (^sdl.Window win, After next) bool {
+    if file_window.is_open() then return false;
+    if not editor.unsaved(ptrof(desk)) then return true;
+    [4 mapfile.Text] labels = {@(.direct) ptrof("Save" 0), @(.direct) ptrof("Do not save" 0), @(.direct) ptrof("Cancel" 0), 0};
+    sint answer = report.ask(win, @(.direct) ptrof("The map has changes that are not saved." 0), ptrof(labels), 3);
+    if answer == 0 {
+        if not named then after = next;
+        return save(win);
+    }
+    return answer == 1;
 }
 
 # -- between playing the map from its beginning and changing it
@@ -140,14 +231,17 @@ proc switch_desk as () {
 }
 
 # -- a key while the map is changed. True: it was for the editor, the game does not get it
-proc desk_key as (^sdl.Event e) bool {
+proc desk_key as (^sdl.Window win, ^sdl.Event e) bool {
     var k = e^.key.key;
+    if file_window.is_open() then return true;
     if k == sdl.SDLK_F3 { switch_desk(); return true; }
     if not editing then return false;
     if held.ctrl_l or held.ctrl_r {
         held.down = false;    # -- the S of Ctrl+S does not move the map
-        if k == sdl.SDLK_S then save();
         if k == sdl.SDLK_Z then editor.undo(ptrof(desk), ptrof(sheet));
+        if k == sdl.SDLK_S { if held.shift_l or held.shift_r { save_as(win); } else { save(win); } }
+        if k == sdl.SDLK_O and may_leave(win, OPEN) then open_other(win);
+        if k == sdl.SDLK_N and may_leave(win, NEW) then new_map(win);
         return true;
     }
     if k >= sdl.SDLK_1 and k <= sdl.SDLK_9 then desk.brush = @(.trust) cast(k - sdl.SDLK_1);
@@ -157,11 +251,22 @@ proc desk_key as (^sdl.Event e) bool {
 
 # -- the left button in the editor
 proc desk_press as (r032 px, r032 py) {
+    if file_window.is_open() then return;
     sint b = edit_screen.brush_at(px, py);
     if b != -1 then desk.brush = @(.trust) cast(b);
+    sint a = edit_screen.arrow_at(px, py);
+    if a != -1 then move_side(@(.trust) cast(a / 2), a - a / 2 * 2 == 1);
     if edit_screen.in_panel(px, py) then return;
     map.Cell c = view.cell_at(camera, px, py);
     editor.press(ptrof(desk), ptrof(sheet), c.x, c.y);
+}
+
+# -- add or remove columns or rows. What is on the screen stays where it is
+proc move_side as (editor.Edge edge, bool more) {
+    sint lines = editor.resize(ptrof(desk), ptrof(sheet), edge, more, held.shift_l or held.shift_r ? 5 : 1);
+    if not more then lines = -lines;
+    if edge == editor.Edge.LEFT then camera.x -= camera.tile * lines;
+    if edge == editor.Edge.TOP then camera.y -= camera.tile * lines;
 }
 
 # -- how much of the screen's left side the map keeps free: the editor's panel is there
@@ -169,17 +274,23 @@ proc side_room as () r032 {
     # run if declareof(EDITOR) { return editing ? edit_screen.SIDE : 0.0; } else { return 0.0; }
 }
 
+# -- the map on the screen: the one that is played, or the one being changed
+proc shown_map as () ^map.Map {
+    # run if declareof(EDITOR) { return editing ? ptrof(sheet.field) : ptrof(field); } else { return ptrof(field); }
+}
+
 # -- the map cannot be moved off the screen
 proc stay as (view.View v) view.View {
+    ^map.Map m = shown_map();
     v.x -= side_room();
-    v = view.keep_in(v, field.cols, field.rows, SCREEN_W - side_room(), SCREEN_H);
+    v = view.keep_in(v, m^.cols, m^.rows, SCREEN_W - side_room(), SCREEN_H);
     v.x += side_room();
     return v;
 }
 
-# -- the player wants to close the game, or to read the file again
-proc leave as (^sdl.Window win) bool {
-    # run if declareof(EDITOR) { return may_leave(win); } else { return true; }
+# -- the player wants to close the game (next is QUIT), or to read the file again
+proc leave as (^sdl.Window win, After next) bool {
+    # run if declareof(EDITOR) { return may_leave(win, next); } else { return true; }
 }
 
 # -- the map to play: the one named when the game was started, or else maps/start.txt next to it
@@ -238,7 +349,7 @@ proc do_item as (menu.Item it, sint u) {
 # -- an item of the menu of a tile
 proc do_tile as (^sdl.Window win, menu.Item it, map.Cell c, sint foe) {
     if it.act == menu.Action.FULLSCREEN then switch_screen(win);
-    if it.act == menu.Action.QUIT       then quit = leave(win);
+    if it.act == menu.Action.QUIT       then quit = leave(win, QUIT);
     if game.running then return;
     if it.act == menu.Action.PLAY   { play(); return; }
     if it.act == menu.Action.GO     then order.go(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), c.x, c.y);
@@ -349,7 +460,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     if k == sdl.SDLK_LCTRL then held.ctrl_l = down;
     if k == sdl.SDLK_RCTRL then held.ctrl_r = down;
     if not down or e^.key.repeat then return;
-    # run if declareof(EDITOR) { if desk_key(e) then return; }
+    # run if declareof(EDITOR) { if desk_key(win, e) then return; }
 
     if k == sdl.SDLK_ESCAPE or (k == sdl.SDLK_Z and (held.ctrl_l or held.ctrl_r)) then undo();
     if not game.running {
@@ -380,7 +491,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
         if k == sdl.SDLK_TAB then select_next(held.shift_l or held.shift_r ? -1 : 1);
     }
     if k == sdl.SDLK_SPACE and not game.running then play();
-    if k == sdl.SDLK_F5 and leave(win) then open_map(win);
+    if k == sdl.SDLK_F5 then again(win);
     if k == sdl.SDLK_F11 then switch_screen(win);
 }
 
@@ -438,7 +549,8 @@ proc on_motion as (^sdl.Event e) {
 
 proc on_event as (^sdl.Window win, ^sdl.Event e) {
     var t = e^._type;
-    if t == cast<u032>(sdl.EventType.EVENT_QUIT)              then quit = leave(win);
+    if t == cast<u032>(sdl.EventType.EVENT_QUIT)              then quit = leave(win, QUIT);
+    # run if declareof(EDITOR) { if t == cast<u032>(sdl.EventType.EVENT_USER) then chose(win, e); }
     if t == cast<u032>(sdl.EventType.EVENT_KEY_DOWN)          then on_key(win, e, true);
     if t == cast<u032>(sdl.EventType.EVENT_KEY_UP)            then on_key(win, e, false);
     if t == cast<u032>(sdl.EventType.EVENT_MOUSE_BUTTON_DOWN) then on_press(win, e);
@@ -452,7 +564,7 @@ proc on_event as (^sdl.Window win, ^sdl.Event e) {
         # run if declareof(EDITOR) { if e^.button.button == sdl.BUTTON_LEFT then editor.release(ptrof(desk)); }
     }
     if t == cast<u032>(sdl.EventType.EVENT_MOUSE_WHEEL) {
-        r032 smallest = view.farthest(field.cols, field.rows, SCREEN_W - side_room(), SCREEN_H);
+        r032 smallest = view.farthest(shown_map()^.cols, shown_map()^.rows, SCREEN_W - side_room(), SCREEN_H);
         camera = view.zoom(camera, e^.wheel.y, e^.wheel.mouse_x, e^.wheel.mouse_y, smallest);
     }
     camera = stay(camera);
@@ -478,8 +590,9 @@ proc show as (^sdl.Renderer ren) {
     # run if declareof(EDITOR) {
         if editing {
             edit_screen.show_map(ren, ptrof(sheet), ptrof(desk), camera, under, not edit_screen.in_panel(mouse_x, mouse_y));
-            edit_screen.show_panel(ren, ptrof(desk), mouse_x, mouse_y);
-            edit_screen.show_file(ren, file, SCREEN_H);
+            edit_screen.show_panel(ren, ptrof(sheet), ptrof(desk), mouse_x, mouse_y);
+            if named { edit_screen.show_file(ren, file, SCREEN_H); }
+            else { edit_screen.show_file(ren, @(.direct) ptrof("A new map, in no file yet" 0), SCREEN_H); }
             return;
         }
     }
@@ -514,7 +627,7 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
     if not sdl.SetRenderVSync(ren, 1) then report.warn(@(.direct) ptrof("No vsync" 0));
 
     find_map(argc, argv);
-    if not open_map(win) then return 1;
+    if not open_map(win, file) then return 1;
     bool shown = true;    # -- the last frame reached the screen
     u064 last = sdl.GetTicks();
     loop not quit {
