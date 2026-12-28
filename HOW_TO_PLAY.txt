@@ -28,6 +28,7 @@ F5               start the map again
 F11              fullscreen
 
 MAPS
-Right click a tile and take "Choose a map...". A map is a text file in the folder maps.
+When somebody has won, take "Next map" to play the next one, or at any time right
+click a tile and take "Choose a map...". A map is a text file in the folder maps.
 
 RTW is free and open source (LICENSE). It uses SDL3 (SDL3-LICENSE.txt).

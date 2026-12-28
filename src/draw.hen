@@ -774,6 +774,7 @@ proc draw_result as (^sdl.Renderer ren, ^result.Result r, ^unit.Units us, sint r
         y += 14.0;
         r032 key = result.LEFT + result.WIDTH - 104.0;
         if i == sint(result.Button.AGAIN) { text(ren, x, y, 2.0, @(.direct) ptrof("Play again" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("Enter" 0)); }
+        if i == sint(result.Button.NEXT)  { text(ren, x, y, 2.0, @(.direct) ptrof("Next map" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("N" 0)); }
         if i == sint(result.Button.ON)    { text(ren, x, y, 2.0, @(.direct) ptrof("Back to the map" 0)); text(ren, key, y, 2.0, @(.direct) ptrof("Esc" 0)); }
         if i == sint(result.Button.QUIT)  { text(ren, x, y, 2.0, @(.direct) ptrof("Quit" 0)); }
     }
