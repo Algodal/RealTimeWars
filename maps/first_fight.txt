@@ -1,6 +1,7 @@
 rtw map 1
 # Open ground, three against three. A good place to learn the orders.
 name First fight
+commander red steady
 size 20 12
 
 tile . plain

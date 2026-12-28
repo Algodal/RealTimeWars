@@ -5,6 +5,7 @@
 # import module "./path" as path;
 # import module "./unit" as unit;
 # import module "./mapfile" as mapfile;
+# import module "./commanders" as commanders;
 
 # -- what the left button puts on a tile
 type Brush as enum { PLAIN, ROAD, FOREST, MOUNTAIN, MARSH, BLUE_INFANTRY, BLUE_TRUCK, RED_INFANTRY, RED_TRUCK, REMOVE };
@@ -23,9 +24,10 @@ type Spot as struct {
 # -- a side of the map, where columns or rows are added and removed
 type Edge as enum { LEFT, RIGHT, TOP, BOTTOM };
 
-# -- one tile was changed, or a line of tiles was added or removed at an edge
-type What as enum { TILE, ADDED, REMOVED };
-type Change as struct { sint x, y, stroke; Spot before; What what; Edge edge; };
+# -- one tile was changed, a line of tiles was added or removed at an edge, or a side got
+# -- another commander: then told and who are as they were in the sheet
+type What as enum { TILE, ADDED, REMOVED, LEADER };
+type Change as struct { sint x, y, stroke; Spot before; What what; Edge edge; unit.Side side; bool told; sint who; };
 
 type Editor as struct {
     Brush brush;
@@ -152,6 +154,16 @@ proc resize as (^Editor e, ^mapfile.Sheet s, Edge edge, bool more, sint lines) s
     return done;
 }
 
+# -- the next commander for this side, as one stroke
+proc lead as (^Editor e, ^mapfile.Sheet s, unit.Side side) {
+    release(e);
+    begin(e);
+    sint i = sint(side);
+    record(e, {.stroke = e^.stroke, .what = What.LEADER, .side = side, .told = s^.told[i], .who = s^.who[i]});
+    s^.who[i] = commanders.after(mapfile.leader(s, side));
+    s^.told[i] = true;
+}
+
 # -- what is on a line that goes is recorded like any other change, so undo brings it back
 proc empty_line as (^Editor e, ^mapfile.Sheet s, Edge edge) {
     bool wide = edge == Edge.LEFT or edge == Edge.RIGHT;
@@ -224,7 +236,9 @@ proc undo as (^Editor e, ^mapfile.Sheet s) {
     loop e^.count > 0 {
         Change c = newest(e)^;
         if c.stroke != last then break;
-        if c.what == What.TILE { put(s, c.x, c.y, c.before); } else { move_edge(s, c.edge, c.what == What.REMOVED); }
+        if c.what == What.TILE { put(s, c.x, c.y, c.before); }
+        else if c.what == What.LEADER { s^.told[sint(c.side)] = c.told; s^.who[sint(c.side)] = c.who; }
+        else { move_edge(s, c.edge, c.what == What.REMOVED); }
         e^.count -= 1;
     }
     e^.stroke -= 1;
@@ -239,7 +253,7 @@ proc fresh as (^Editor e) {
     e^.count = 0;
 }
 
-# export { Edge; can_resize; resize; Brush; BRUSHES; Editor; unsaved; fits; press; drag; release; undo; fresh; };
+# export { Edge; can_resize; resize; lead; Brush; BRUSHES; Editor; unsaved; fits; press; drag; release; undo; fresh; };
 
 # -- for the tests: a blank map
 proc blank_sheet as (^mapfile.Sheet s, sint cols, sint rows) {
@@ -267,6 +281,20 @@ proc blank_sheet as (^mapfile.Sheet s, sint cols, sint rows) {
     for 1..<7 -> sint x { assert(map.tile_at(ptrof(s.field), x, 1) == map.Tile.PLAIN); }
     undo(ptrof(e), ptrof(s));
     assert(not unsaved(ptrof(e)));
+}
+
+# test "a side gets the next commander, and undo gives the old one back" in "editor" {
+    mapfile.Sheet s;
+    blank_sheet(ptrof(s), 4, 4);
+    Editor e;
+    sint first = mapfile.leader(ptrof(s), RED);
+    lead(ptrof(e), ptrof(s), RED);
+    assert(mapfile.leader(ptrof(s), RED) == commanders.after(first) and unsaved(ptrof(e)) and not s.told[0]);
+    lead(ptrof(e), ptrof(s), RED);
+    undo(ptrof(e), ptrof(s));
+    assert(mapfile.leader(ptrof(s), RED) == commanders.after(first));
+    undo(ptrof(e), ptrof(s));
+    assert(not s.told[1] and mapfile.leader(ptrof(s), RED) == first and not unsaved(ptrof(e)));
 }
 
 # test "units are placed, replaced and removed, and undo brings them back" in "editor" {

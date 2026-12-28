@@ -4,6 +4,7 @@
 # import module "./map" as map;
 # import module "./path" as path;
 # import module "./unit" as unit;
+# import module "./commanders" as commanders;
 
 sint VERSION as 1;
 sint NAME    as 48;    # -- letters of a name, with the 0 at its end
@@ -17,6 +18,8 @@ type Sheet as struct {
     map.Map field;
     unit.Units units;
     [NAME data] name;
+    [2 bool] told;         # -- the map says who leads this side
+    [2 sint] who;          # -- then this one, or commanders.NONE
     [NOTES data] notes;    # -- its lines that begin with #, to write them back
     sint noted;            # -- letters of them
     sint line;
@@ -121,6 +124,40 @@ proc read_name as (^Reader r, ^Sheet s) Text {
     return 0;
 }
 
+# -- who leads this side
+proc leader as (^Sheet s, unit.Side side) sint {
+    if s^.told[sint(side)] then return s^.who[sint(side)];
+    return side == unit.Side.BLUE ? commanders.BLUE : commanders.RED;
+}
+
+proc small as (data c) data then return c >= 0c"A" and c <= 0c"Z" ? cast<data>(sint(c) + 32) : c;
+
+# -- the word is this name, in large or small letters
+proc is_name as (^Reader r, Word w, Text name) bool {
+    for w.from..<w.to -> sint i {
+        data c = @(.trust) name^[i - w.from];
+        if c == 0 or small(c) != small(r^.text^[i]) then return false;
+    }
+    return @(.trust) name^[w.to - w.from] == 0;
+}
+
+proc read_commander as (^Reader r, ^Sheet s) Text {
+    unit.Side side = BLUE;
+    Word w = word(r);
+    if is_word(r, w, @(.direct) ptrof("red")) { side = RED; }
+    else if not is_word(r, w, @(.direct) ptrof("blue")) { return @(.direct) ptrof("a commander leads blue or red: commander red steady" 0); }
+    if s^.told[sint(side)] then return @(.direct) ptrof("the commander of this side was given before" 0);
+    w = word(r);
+    for commanders.NONE..<commanders.COUNT -> sint i {
+        if not is_name(r, w, commanders.name(i)) then continue;
+        if not done(r) then break;
+        s^.told[sint(side)] = true;
+        s^.who[sint(side)] = i;
+        return 0;
+    }
+    return @(.direct) ptrof("there is no such commander: commander red steady" 0);
+}
+
 proc read_note as (^Reader r, ^Sheet s, sint from) Text {
     if s^.noted + r^.end - from + 1 > NOTES then return @(.direct) ptrof("the notes are too long: 4096 letters in all at most" 0);
     for from..<r^.end -> sint i { s^.notes[s^.noted + i - from] = r^.text^[i]; }
@@ -214,6 +251,7 @@ proc read as (@(.ro) ^[? data] text, ^Sheet s) bool {
         if w.from == w.to then continue;
         if text^[w.from] == 0c"#" { s^.wrong = read_note(ptrof(r), s, w.from); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("name")) { s^.wrong = read_name(ptrof(r), s); }
+        else if is_word(ptrof(r), w, @(.direct) ptrof("commander")) { s^.wrong = read_commander(ptrof(r), s); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("size")) { s^.wrong = read_size(ptrof(r), s); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("tile")) { s^.wrong = read_tile(ptrof(r)); }
         else if is_word(ptrof(r), w, @(.direct) ptrof("map")) {
@@ -225,7 +263,7 @@ proc read as (@(.ro) ^[? data] text, ^Sheet s) bool {
             if drawn { s^.wrong = read_unit(ptrof(r), s); }
             else { s^.wrong = @(.direct) ptrof("the map has to come before its units" 0); }
         }
-        else { s^.wrong = @(.direct) ptrof("a line begins with name, size, tile, map, unit or #" 0); }
+        else { s^.wrong = @(.direct) ptrof("a line begins with name, commander, size, tile, map, unit or #" 0); }
         if s^.wrong != 0 then return false;
     }
     if not drawn { s^.wrong = @(.direct) ptrof("the file ends without a map" 0); return false; }
@@ -266,6 +304,14 @@ proc write as (^Sheet s, ^Page p) {
         }
         put(p, @(.direct) ptrof("\n"));
     }
+    for 0..<2 -> sint i {
+        if not s^.told[i] then continue;
+        if i == sint(unit.Side.RED) { put(p, @(.direct) ptrof("commander red ")); } else { put(p, @(.direct) ptrof("commander blue ")); }
+        Text who = commanders.name(s^.who[i]);
+        sint k = 0;
+        loop @(.trust) who^[k] != 0 { put_letter(p, small(@(.trust) who^[k])); k += 1; }
+        put(p, @(.direct) ptrof("\n"));
+    }
     put(p, @(.direct) ptrof("size"));
     put_number(p, s^.field.cols);
     put_number(p, s^.field.rows);
@@ -287,7 +333,7 @@ proc write as (^Sheet s, ^Page p) {
     }
 }
 
-# export { Text; Sheet; NAME; Page; read; write; };
+# export { Text; Sheet; NAME; leader; Page; read; write; };
 
 # -- for the tests: this text is wrong on this line
 proc fails as (@(.ro) ^[? data] text, sint line) bool {
@@ -345,6 +391,35 @@ proc fails as (@(.ro) ^[? data] text, sint line) bool {
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 health 101\n"), 6));
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0 fuel 3\n"), 6));
     assert(fails(@(.direct) ptrof("rtw map 1\nsize 2 1\ntile M mountain\nmap\nMM\nunit red infantry 0 0\nunit blue infantry 0 0\n"), 7));
+}
+
+# test "a map says who leads a side, or leaves it to the game" in "mapfile" {
+    Sheet s;
+    assert(read(@(.direct) ptrof("rtw map 1\ncommander red FOX\nsize 1 1\ntile . plain\nmap\n.\n"), ptrof(s)));
+    assert(leader(ptrof(s), RED) == 2 and leader(ptrof(s), BLUE) == commanders.BLUE and not s.told[0]);
+    s = {};
+    assert(leader(ptrof(s), RED) == commanders.RED and leader(ptrof(s), BLUE) == commanders.BLUE);
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander green fox\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander red\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander red fo\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander red foxy\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander red fox 2\n"), 2));
+    assert(fails(@(.direct) ptrof("rtw map 1\ncommander red fox\ncommander red steady\n"), 3));
+}
+
+# test "every commander, and nobody, can be written and read again" in "mapfile" {
+    for commanders.NONE..<commanders.COUNT -> sint i {
+        Sheet s;
+        map.clear(ptrof(s.field), 2, 2);
+        s.told[1] = true;
+        s.who[1] = i;
+        Page p;
+        write(ptrof(s), ptrof(p));
+        @(.ro) ^[p.size data] text = @(.trust) cast(ptrof(p.text));
+        Sheet t;
+        assert(read(text, ptrof(t)));
+        assert(t.told[1] and t.who[1] == i and not t.told[0]);
+    }
 }
 
 # test "a map that is written and read again is the same" in "mapfile" {

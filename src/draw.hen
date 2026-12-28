@@ -103,9 +103,6 @@ proc shade as (sint g) sdl.FColor {
     return shades[g - g / SHADES * SHADES];
 }
 
-# -- placeholder: a unit is a plain shape. The active unit has a thick white ring, the
-# -- rest of its group a thin one. A leader has a gold dot, and a lost unit one in
-# -- the shade of the group it will join again. The number is its health
 # -- a white tick on green: this unit of ours has its order
 proc draw_ticks as (^sdl.Renderer ren, ^unit.Units us, unit.Side side, view.View v) {
     for 0..<us^.count -> sint i {
@@ -123,6 +120,9 @@ proc draw_ticks as (^sdl.Renderer ren, ^unit.Units us, unit.Side side, view.View
     }
 }
 
+# -- a unit is a plain shape with its short name. The active unit has a thick white ring,
+# -- the rest of its group a thin one. A leader has a gold dot, and a lost unit one in
+# -- the shade of the group it will join again. The number is its health
 proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders o, ^group.Groups gs, view.View v) {
     for 0..<us^.count -> sint i {
         if us^.all[i].gone or not sight.sees(us, m, o^.side, i) then continue;
@@ -145,14 +145,22 @@ proc draw_units as (^sdl.Renderer ren, ^map.Map m, ^unit.Units us, ^order.Orders
         }
         draw_fire(ren, x, y + v.tile * 0.37, v.tile / 80.0, us^.all[i].fire);
         if us^.all[i].losing == unit.Losing.FIGHT then word(ren, x, y - v.tile * 0.46, v.tile / 80.0, 5, @(.direct) ptrof("fight" 0));
-        if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
+        if group.is_leader(gs, i) then circle(ren, x, y - v.tile * 0.25, v.tile * 0.09, {1.0, 0.82, 0.2, 1.0});
         sint old = group.lost_from(gs, i);
         if old != group.NONE {
-            circle(ren, x, y - v.tile * 0.16, v.tile * 0.12, {1.0, 1.0, 1.0, 1.0});
-            circle(ren, x, y - v.tile * 0.16, v.tile * 0.09, shade(old));
+            circle(ren, x, y - v.tile * 0.25, v.tile * 0.12, {1.0, 1.0, 1.0, 1.0});
+            circle(ren, x, y - v.tile * 0.25, v.tile * 0.09, shade(old));
         }
+        draw_name(ren, us^.all[i].kind, x, y, v.tile);
         draw_strength(ren, x, y, v.tile, us^.all[i].shown);
     }
+}
+
+# -- the short name of a unit, above its health
+proc draw_name as (^sdl.Renderer ren, path.Kind k, r032 x, r032 y, r032 tile) {
+    sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
+    if k == path.Kind.TRUCK { word(ren, x, y - tile * 0.15, tile / 72.0, 3, @(.direct) ptrof("TRK" 0)); }
+    else { word(ren, x, y - tile * 0.15, tile / 72.0, 3, @(.direct) ptrof("INF" 0)); }
 }
 
 # -- the health of a unit in the middle of a tile at x, y: a number and a bar
@@ -771,4 +779,4 @@ proc draw_result as (^sdl.Renderer ren, ^result.Result r, ^unit.Units us, sint r
     }
 }
 
-# export { draw_result; begin; board; panels; draw_map; draw_tile; draw_strength; shape; side_colour; text; };
+# export { draw_result; begin; board; panels; draw_map; draw_tile; draw_name; draw_strength; shape; side_colour; text; };

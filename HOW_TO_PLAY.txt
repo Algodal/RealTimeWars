@@ -1,0 +1,33 @@
+RTW
+
+Start rtw.exe. You command BLUE, the computer commands RED. Destroy every red unit.
+INF is infantry, TRK is a truck. The number is a unit's health.
+
+A ROUND
+1. Click a unit of yours. The tiles it can reach light up.
+2. Click a blue tile to send it there, then a red tile to choose what it attacks.
+   Or click an enemy first, to chase it.
+3. Give your other units orders too, then press Space. Both sides move at once.
+
+KEYS
+Space            play the round
+Right click      a menu, for a unit or a tile
+Tab              the next unit
+Esc, Ctrl+Z      undo the last choice
+Backspace        cancel the unit's order
+F                attack without moving
+H                hold
+T                guard: then click a unit or a tile
+U                hunt: then click a tile
+P                patrol: then click its points, the last one twice
+1, 2             return fire, or shoot on sight
+3, 4             fall back when losing, or fight to the end
+Mouse wheel      zoom
+WASD, arrows     move the map
+F5               start the map again
+F11              fullscreen
+
+MAPS
+Right click a tile and take "Choose a map...". A map is a text file in the folder maps.
+
+RTW is free and open source (LICENSE). It uses SDL3 (SDL3-LICENSE.txt).

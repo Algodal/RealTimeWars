@@ -15,7 +15,7 @@
 #       REQUIRES <other externals>                # their headers, libs and DLLs too
 #       HENI_ARGS <extra heni arguments>)
 #
-#   hen_game(rtw SOURCES src/main.hen EXTERNALS sdl3 sdl3_image [hen_executable args...])
+#   hen_game(rtw SOURCES src/main.hen EXTERNALS sdl3 [hen_executable args...])
 #
 # All externals share one bindings folder: a library built on SDL3 (such as
 # SDL3_image) imports SDL3's modules, and two copies of them would be two
