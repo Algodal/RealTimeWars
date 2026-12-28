@@ -16,13 +16,13 @@ type Result as struct {
 
 # -- the box, in the middle of the 1920 x 1080 screen, and its buttons
 r032 WIDTH   as 640.0;
-r032 HEIGHT  as 340.0;
+r032 HEIGHT  as 384.0;
 r032 LEFT    as 640.0;
-r032 TOP     as 370.0;
+r032 TOP     as 348.0;
 r032 BUTTONS as TOP + 192.0;    # -- the first one
 r032 BUTTON  as 44.0;
-type Button as enum { AGAIN, ON, QUIT };
-sint COUNT as 3;
+type Button as enum { AGAIN, NEXT, ON, QUIT };
+sint COUNT as 4;
 
 # -- how many units of this side are not destroyed
 proc left as (^unit.Units us, unit.Side side) sint {
@@ -150,6 +150,6 @@ proc button_at as (r032 px, r032 py) sint {
 
 # test "the buttons of the box are found" in "result" {
     assert(button_at(LEFT + 5.0, BUTTONS + 1.0) == sint(Button.AGAIN));
-    assert(button_at(LEFT + 5.0, BUTTONS + BUTTON * 2.5) == sint(Button.QUIT));
-    assert(button_at(LEFT + 5.0, BUTTONS - 1.0) == -1 and button_at(LEFT - 1.0, BUTTONS + 1.0) == -1 and button_at(LEFT + 5.0, BUTTONS + BUTTON * 3.0) == -1);
+    assert(button_at(LEFT + 5.0, BUTTONS + BUTTON * 1.5) == sint(Button.NEXT) and button_at(LEFT + 5.0, BUTTONS + BUTTON * 3.5) == sint(Button.QUIT));
+    assert(button_at(LEFT + 5.0, BUTTONS - 1.0) == -1 and button_at(LEFT - 1.0, BUTTONS + 1.0) == -1 and button_at(LEFT + 5.0, BUTTONS + BUTTON * 4.0) == -1);
 }

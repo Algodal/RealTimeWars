@@ -425,11 +425,31 @@ proc do_item as (menu.Item it, sint u) {
         order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), orders.selected);
 }
 
-# -- the maps in the folder of the one that is played, where the menu was
-proc list_maps as () {
+# -- the maps in the folder of the one that is played
+proc read_maps as () {
     [1040 data] room;
     folder(ptrof(room));
     maplist.read(ptrof(maps), @(.trust) cast(ptrof(room)), ptrof(incoming));
+}
+
+# -- the map after this one in that list, and after the last one the first. One that cannot
+# -- be read is passed over, once the player has been told
+proc next_map as (^sdl.Window win) {
+    if not leave(win, STAY) then return;
+    read_maps();
+    sint at = -1;
+    for 0..<maps.count -> sint i {
+        if named and sdl.strcmp(maplist.path(ptrof(maps), i), file) == 0 then at = i;
+    }
+    for 0..<maps.count {
+        at = at + 1 < maps.count ? at + 1 : 0;
+        if open_map(win, maplist.path(ptrof(maps), at)) then return;
+    }
+}
+
+# -- the list of maps, where the menu was
+proc list_maps as () {
+    read_maps();
     menu.clear(ptrof(popup));
     for 0..<maps.count -> sint i {
         bool now = named and sdl.strcmp(maplist.path(ptrof(maps), i), file) == 0;
@@ -466,6 +486,7 @@ proc play as () {
 # -- a button of the box that says who won
 proc end_with as (^sdl.Window win, result.Button b) {
     if b == result.Button.AGAIN then again(win);
+    if b == result.Button.NEXT  then next_map(win);
     if b == result.Button.ON    then ending.open = false;
     if b == result.Button.QUIT  then quit = leave(win, QUIT);
 }
@@ -568,6 +589,7 @@ proc on_key as (^sdl.Window win, ^sdl.Event e, bool down) {
     # run if declareof(EDITOR) { if desk_key(win, e) then return; }
     if ending.open {
         if k == sdl.SDLK_RETURN or k == sdl.SDLK_KP_ENTER then end_with(win, AGAIN);
+        if k == sdl.SDLK_N then end_with(win, NEXT);
         if k == sdl.SDLK_ESCAPE then end_with(win, ON);
         if k != sdl.SDLK_F5 and k != sdl.SDLK_F11 then return;
     }

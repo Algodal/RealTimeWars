@@ -128,8 +128,8 @@ does not make any yet.
 ## Winning
 
 A side loses when all its units are destroyed. When both lose their last units in the same round it is a
-draw. A box says who won: play again (Enter), back to the map (Esc) or quit. Going back to the map is for
-looking at it; playing on is possible too. On a map with units of only one side nobody can win.
+draw. A box says who won: play again (Enter), next map (N), back to the map (Esc) or quit. The next map is the
+one after this in the list of "Choose a map...", and after the last the first. Going back to the map is for looking at it; playing on is possible too. On a map with units of only one side nobody can win.
 
 ## Maps
 
