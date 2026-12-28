@@ -329,6 +329,11 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         if act == menu.Action.CHASE { text(ren, x, y, 2.0, @(.direct) ptrof("Chase" 0)); }
         if act == menu.Action.WARD { text(ren, x, y, 2.0, @(.direct) ptrof("Guard this tile" 0)); }
         if act == menu.Action.PLAY { text(ren, x, y, 2.0, @(.direct) ptrof("Play the round" 0)); text(ren, key - 64.0, y, 2.0, @(.direct) ptrof("Space" 0)); }
+        if act == menu.Action.MAPS { text(ren, x, y, 2.0, @(.direct) ptrof("Choose a map..." 0)); }
+        if act == menu.Action.MAP {
+            if n^.items[i].now then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
+            text(ren, x + 28.0, y, 2.0, n^.items[i].name);
+        }
         if act == menu.Action.FULLSCREEN { text(ren, x, y, 2.0, @(.direct) ptrof("Fullscreen" 0)); text(ren, key - 32.0, y, 2.0, @(.direct) ptrof("F11" 0)); }
         if act == menu.Action.QUIT { text(ren, x, y, 2.0, @(.direct) ptrof("Quit" 0)); }
         if act == menu.Action.HOLD   { text(ren, x, y, 2.0, @(.direct) ptrof("Hold" 0));              text(ren, key, y, 2.0, @(.direct) ptrof("H" 0)); }

@@ -381,6 +381,8 @@ hidden enemies while they are used. **(Decided)**
 Maps are text files: readable, easy to change by hand, and git shows what changed. The letters are explained
 in the file and the format has a version, so that old maps go on working. README.md describes it. **(Decided)**
 
+The menu of a tile lists the maps in the folder of the one being played, to choose another. **(To test)**
+
 **Decided.** Both editors share one core; the developer-only parts are what release leaves out.
 
 ## 6. Art and sound

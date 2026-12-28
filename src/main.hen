@@ -3,6 +3,7 @@
 # import module "./rules" as rules;
 # import module "./map" as map;
 # import module "./mapfile" as mapfile;
+# import module "./maplist" as maplist;
 # import module "./view" as view;
 # import module "./path" as path;
 # import module "./unit" as unit;
@@ -45,6 +46,7 @@ brain.Mind mind;        # -- the commanders of the computer
 view.View camera;
 mapfile.Sheet sheet;    # -- the map as it is set up, before anybody moved
 mapfile.Sheet incoming; # -- what is being read from a file
+maplist.List maps;      # -- those that can be chosen in the menu
 [1024 data] file_text;
 mapfile.Text file;      # -- the map file being played, or the last one there was
 bool named;             # -- false: the map is a new one and in no file yet
@@ -420,10 +422,25 @@ proc do_item as (menu.Item it, sint u) {
         order.pick(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), orders.selected);
 }
 
+# -- the maps in the folder of the one that is played, where the menu was
+proc list_maps as () {
+    [1040 data] room;
+    folder(ptrof(room));
+    maplist.read(ptrof(maps), @(.trust) cast(ptrof(room)), ptrof(incoming));
+    menu.clear(ptrof(popup));
+    for 0..<maps.count -> sint i {
+        bool now = named and sdl.strcmp(maplist.path(ptrof(maps), i), file) == 0;
+        menu.add_map(ptrof(popup), i, maplist.name(ptrof(maps), i), now);
+    }
+    if popup.count > 0 then menu.open_at(ptrof(popup), popup.x, popup.y, SCREEN_W, SCREEN_H);
+}
+
 # -- an item of the menu of a tile
 proc do_tile as (^sdl.Window win, menu.Item it, map.Cell c, sint foe) {
     if it.act == menu.Action.FULLSCREEN then switch_screen(win);
     if it.act == menu.Action.QUIT       then quit = leave(win, QUIT);
+    if it.act == menu.Action.MAPS       then list_maps();
+    if it.act == menu.Action.MAP and leave(win, STAY) then open_map(win, maplist.path(ptrof(maps), it.map));
     if game.running then return;
     if it.act == menu.Action.PLAY   { play(); return; }
     if it.act == menu.Action.GO     then order.go(ptrof(orders), ptrof(units), ptrof(groups), ptrof(field), c.x, c.y);
@@ -606,6 +623,7 @@ proc on_press as (^sdl.Window win, ^sdl.Event e) {
             # run if declareof(DEBUG_TOOLS) { if tools.busy(ptrof(kit)) and popup.unit != unit.NOBODY then take_tool(ORDERS); }
             if popup.unit != unit.NOBODY { do_item(popup.items[i], popup.unit); }
             else { do_tile(win, popup.items[i], popup.cell, popup.foe); }
+            return;    # -- it may have opened the list of maps
         }
         popup.open = false;
         return;
