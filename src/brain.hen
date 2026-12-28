@@ -25,6 +25,7 @@ type Mind as struct {
     [unit.MAX_UNITS bool] mine;      # -- it has its order from its commander, not from the player
     order.Orders pen;                # -- to give orders with, as the player does
     # -- while giving them
+    [unit.MAX_UNITS bool] posted;    # -- it stays on guard
     [unit.MAX_UNITS sint] sent;      # -- how many units go after this enemy
     [map.MAX_ROWS [map.MAX_COLS bool]] claimed;    # -- somebody searches here
 };
@@ -189,6 +190,61 @@ proc wait as (^Mind d, ^commanders.Style s, ^unit.Units us, ^group.Groups gs, ^m
     order.go(ptrof(d^.pen), us, gs, m, best.x, best.y);
 }
 
+# -- a unit its commander may put in a group: well, off guard, and with no order of the player
+proc free as (^Mind d, ^commanders.Style s, ^unit.Units us, unit.Side side, sint u) bool {
+    ^unit.Unit it = ptrof(us^.all[u]);
+    return it^.side == side and it^.health > s^.wounded and not d^.posted[u] and not order.has_order(us, u);
+}
+
+# -- a unit that stays behind leaves its group, and so do those it was the link to
+proc drop as (^unit.Units us, ^group.Groups gs, sint u) {
+    sint g = group.group_of(gs, u);
+    group.forget(gs, u);
+    if g == group.NONE then return;
+    group.leave(gs, u);
+    group.separate(gs, us, g);
+}
+
+# -- who stays on guard, and who goes together: units near each other make groups
+proc gather as (^Mind d, ^commanders.Style s, ^unit.Units us, ^group.Groups gs, unit.Side side) {
+    sint units = 0;
+    for 0..<us^.count -> sint i {
+        if us^.all[i].side == side and us^.all[i].health > 0 then units += 1;
+    }
+    sint stay = units * s^.guards / 100;
+    d^.posted = {};
+    for 0..<us^.count -> sint u {
+        ^unit.Unit it = ptrof(us^.all[u]);
+        if it^.side != side or it^.health <= 0 or order.has_order(us, u) then continue;
+        if stay > 0 { stay -= 1; d^.posted[u] = true; }
+        if not free(d, s, us, side, u) then drop(us, gs, u);
+    }
+    for 0..<us^.count -> sint u {
+        if s^.squad < 2 or not free(d, s, us, side, u) then continue;
+        if group.group_of(gs, u) == group.NONE and not enlist(d, s, us, gs, side, u) then group.create(gs, u);
+        # -- those near it join, and then those near them
+        sint g = group.group_of(gs, u);
+        bool more = true;
+        loop more {
+            more = false;
+            for 0..<us^.count -> sint i {
+                if gs^.all[g].count >= s^.squad or not free(d, s, us, side, i) or not group.join(gs, us, g, i) then continue;
+                more = true;
+            }
+        }
+        if gs^.all[g].count == 1 then group.leave(gs, u);    # -- nobody is near
+    }
+}
+
+# -- into a group there is already, if one near has room
+proc enlist as (^Mind d, ^commanders.Style s, ^unit.Units us, ^group.Groups gs, unit.Side side, sint u) bool {
+    for 0..<group.MAX_GROUPS -> sint g {
+        if gs^.all[g].count == 0 or gs^.all[g].count >= s^.squad or not free(d, s, us, side, gs^.all[g].members[0]) then continue;
+        if group.join(gs, us, g, u) then return true;
+    }
+    return false;
+}
+
 # -- a round is about to begin: the orders of one side for it, if it has a commander
 proc command as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Side side) {
     if d^.who[sint(side)] == commanders.NONE then return;
@@ -197,22 +253,20 @@ proc command as (^Mind d, ^unit.Units us, ^group.Groups gs, ^map.Map m, unit.Sid
     d^.pen.side = side;
     d^.sent = {};
     d^.claimed = {};
-    sint units = 0;
-    for 0..<us^.count -> sint i {
-        if us^.all[i].side == side and us^.all[i].health > 0 then units += 1;
-    }
-    sint stay = units * s^.guards / 100;
+    gather(d, s, us, gs, side);
     for 0..<us^.count -> sint u {
         ^unit.Unit me = ptrof(us^.all[u]);
         if me^.side != side or me^.health <= 0 then continue;
         # -- a group is commanded through its leader. What the player ordered stands
         if group.group_of(gs, u) != group.NONE and not group.is_leader(gs, u) then continue;
         if order.has_order(us, u) then continue;
-        d^.mine[u] = true;
+        # -- of every member: its leader may be lost in the round
+        for 0..<us^.count -> sint i {
+            if i == u or group.together(gs, i, u) then d^.mine[i] = true;
+        }
         fire.choose(us, gs, u, s^.fire);
         retreat.choose(us, gs, u, s^.losing);
-        if stay > 0 {
-            stay -= 1;
+        if d^.posted[u] {
             order.restart(ptrof(d^.pen), us, gs, m, u);
             order.protect(ptrof(d^.pen), us, gs, m, unit.NOBODY, {me^.x, me^.y});
             continue;
@@ -394,6 +448,72 @@ proc play as (sint rounds) {
     group.join(ptrof(b.gs), ptrof(b.us), 0, c);
     give();
     assert(b.us.all[a].chase == blue and b.us.all[c].chase == blue and b.d.sent[blue] == 2);
+}
+
+# test "units near each other go as a group, those far away alone" in "brain" {
+    field(commanders.NONE, HAMMER);
+    man(BLUE, 3, 5);
+    sint a = man(RED, 14, 5);
+    sint c = man(RED, 18, 5);
+    sint e = man(RED, 16, 5);    # -- the link between the two
+    sint far = man(RED, 14, 11);
+    give();
+    assert(group.together(ptrof(b.gs), a, c) and group.together(ptrof(b.gs), a, e) and group.is_leader(ptrof(b.gs), a));
+    assert(group.group_of(ptrof(b.gs), far) == group.NONE);
+    assert(b.us.all[c].chase == 0 and b.us.all[far].chase == 0);
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    give();
+    assert(group.together(ptrof(b.gs), a, c) and b.gs.all[group.group_of(ptrof(b.gs), a)].count == 3);    # -- it stays one
+}
+
+# test "a group is no larger than the commander likes, and the fox goes alone" in "brain" {
+    field(commanders.NONE, STEADY);
+    man(BLUE, 3, 5);
+    for 3..<7 -> sint y { man(RED, 14, y); }    # -- one of the four stays on guard
+    give();
+    assert(group.group_of(ptrof(b.gs), 1) == group.NONE and b.us.all[1].guards);
+    assert(group.together(ptrof(b.gs), 2, 3) and group.group_of(ptrof(b.gs), 4) == group.NONE);
+    field(commanders.NONE, FOX);
+    man(BLUE, 3, 5);
+    for 3..<7 -> sint y { man(RED, 14, y); }
+    give();
+    for 1..<5 -> sint i { assert(group.group_of(ptrof(b.gs), i) == group.NONE); }
+}
+
+# test "a wounded unit leaves the group and stays behind" in "brain" {
+    field(commanders.NONE, STEADY);
+    man(BLUE, 3, 5);
+    man(RED, 20, 12);    # -- on guard
+    sint a = man(RED, 14, 5);
+    sint c = man(RED, 14, 6);
+    give();
+    assert(group.together(ptrof(b.gs), a, c));
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    b.us.all[a].health = 20;
+    give();
+    assert(not group.together(ptrof(b.gs), a, c) and b.us.all[a].chase == unit.NOBODY and b.us.all[c].chase == 0);
+}
+
+# test "a group that lost its leader gets new orders" in "brain" {
+    field(commanders.NONE, HAMMER);
+    man(BLUE, 3, 5);
+    sint a = man(RED, 14, 5);
+    sint c = man(RED, 14, 6);
+    give();
+    b.us.all[a].health = 0;
+    group.leave(ptrof(b.gs), a);
+    settle(ptrof(b.d), ptrof(b.us), ptrof(b.gs), ptrof(b.m));
+    assert(not order.has_order(ptrof(b.us), c));
+}
+
+# test "units with an order of the player are not put in a group" in "brain" {
+    field(commanders.NONE, HAMMER);
+    man(BLUE, 3, 5);
+    sint a = man(RED, 14, 5);
+    sint c = man(RED, 14, 6);
+    order.hold(ptrof(b.us), ptrof(b.gs), a);
+    give();
+    assert(group.group_of(ptrof(b.gs), a) == group.NONE and group.group_of(ptrof(b.gs), c) == group.NONE);
 }
 
 # test "two commanders fight each other to an end" in "brain" {

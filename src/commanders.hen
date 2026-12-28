@@ -1,11 +1,13 @@
 # -- The commanders the computer plays with, and their styles. To change one, change its
 # -- numbers; to add one, add a line and a name, and raise COUNT. How they think is in brain.hen.
+# import module "./rules" as rules;
 # import module "./unit" as unit;
 
 type Style as struct {
     # -- fighting
     sint reach;           # -- goes after enemies it sees up to this many tiles from the unit
     sint gang;            # -- so many units after one enemy, if there are others to go for
+    sint squad;           # -- units near each other go as a group of up to so many. 1: each goes alone
     sint weak;            # -- how many tiles further it goes for an enemy with hardly any health left
     sint wounded;         # -- a unit with this much health or less is not sent out. 0: all are
     unit.Fire fire;       # -- when its units shoot
@@ -19,11 +21,11 @@ type Style as struct {
 sint COUNT as 3;
 [COUNT Style] all = {
     # -- Steady. In balance: attacks, keeps a third of a larger force back, and spares its wounded
-    {99, 2, 4, 30, unit.Fire.ON_SIGHT, unit.Losing.FALL_BACK, 34, true, false},
+    {99, 2, 2, 4, 30, unit.Fire.ON_SIGHT, unit.Losing.FALL_BACK, 34, true, false},
     # -- Hammer. Straight at the closest enemy with all it has, to the end
-    {99, 6, 0, 0, unit.Fire.ON_SIGHT, unit.Losing.FIGHT, 0, true, false},
+    {99, 6, 6, 0, 0, unit.Fire.ON_SIGHT, unit.Losing.FIGHT, 0, true, false},
     # -- Fox. Waits in hiding, strikes what comes near, likes easy prey and gets away early
-    {4, 3, 8, 50, unit.Fire.RETURN, unit.Losing.FALL_BACK, 0, false, true}
+    {4, 3, 1, 8, 50, unit.Fire.RETURN, unit.Losing.FALL_BACK, 0, false, true}
 };
 
 proc name as (sint who) @(.ro, .nullterm) Raw<^[data]> {
@@ -46,6 +48,7 @@ sint RED  as 0;
 # test "every commander can be played" in "commanders" {
     for 0..<COUNT -> sint i {
         assert(all[i].reach > 0 and all[i].gang > 0 and all[i].weak >= 0);
+        assert(all[i].squad > 0 and all[i].squad <= rules.GROUP_MOST and all[i].squad <= all[i].gang);
         assert(all[i].guards >= 0 and all[i].guards < 100 and all[i].wounded >= 0 and all[i].wounded < 100);
     }
     assert(BLUE >= NONE and BLUE < COUNT and RED >= NONE and RED < COUNT);
