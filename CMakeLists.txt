@@ -19,7 +19,7 @@ if(HENC AND NOT _in_root EQUAL 0)
     unset(HENI CACHE)
     unset(Hen_DIR CACHE)
 endif()
-find_package(Hen CONFIG REQUIRED PATHS "${HEN_ROOT}/share/cmake/Hen" NO_DEFAULT_PATH)
+find_package(Hen CONFIG REQUIRED PATHS "${HEN_ROOT}/share/cmake/Hen" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(HenExternal)
@@ -40,6 +40,9 @@ else()
     set(RTW_HEN_OPTIONS -g --define=EDITOR --define=DEBUG_TOOLS)    # the map editor and the debug tools are left out of release
 endif()
 
+if(EMSCRIPTEN AND NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    list(APPEND RTW_HEN_OPTIONS -O1)    # without it open_map has more locals than a browser takes
+endif()
 file(GLOB_RECURSE RTW_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hen")
 list(REMOVE_ITEM RTW_SOURCES "${CMAKE_SOURCE_DIR}/src/main.hen")
 
@@ -48,6 +51,39 @@ hen_game(rtw
     EXTERNALS   sdl3
     MODULE_PATH src
     OPTIONS     ${RTW_HEN_OPTIONS})
+
+# The game for a browser: presets web-debug and web-release. A page, web/shell.html, with the
+# maps inside. The zip for itch: cmake --build --preset web-release --target package_game
+if(EMSCRIPTEN)
+    enable_language(C)
+    file(GLOB RTW_MAPS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/maps/*.txt")
+    set(RTW_SHELL "${CMAKE_SOURCE_DIR}/web/shell.html")
+    set_target_properties(rtw PROPERTIES OUTPUT_NAME index LINK_DEPENDS "${RTW_MAPS};${RTW_SHELL}")
+    target_link_options(rtw PRIVATE
+        "SHELL:--shell-file \"${RTW_SHELL}\""
+        "SHELL:--preload-file \"${CMAKE_SOURCE_DIR}/maps@/maps\""
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB -sENVIRONMENT=web
+        "$<IF:$<CONFIG:Release>,-O2,-sASSERTIONS=2;-sSTACK_OVERFLOW_CHECK=2;-g>")
+    add_custom_target(run
+        COMMAND "${EMSCRIPTEN_ROOT_PATH}/emrun.exe" --no_emrun_detect index.html
+        DEPENDS rtw
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        USES_TERMINAL)
+    set(RTW_PACKAGE "rtw-${PROJECT_VERSION}-web")
+    set(RTW_PACKAGE_DIR "${CMAKE_BINARY_DIR}/${RTW_PACKAGE}")
+    # itch wants index.html at the top of the zip
+    add_custom_target(package_game
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${RTW_PACKAGE_DIR}" "${RTW_PACKAGE_DIR}.zip"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${RTW_PACKAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy index.html index.js index.wasm index.data
+                "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/external/SDL3-LICENSE.txt" "${RTW_PACKAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E chdir "${RTW_PACKAGE_DIR}" ${CMAKE_COMMAND} -E tar cf "${RTW_PACKAGE_DIR}.zip" --format=zip
+                index.html index.js index.wasm index.data LICENSE SDL3-LICENSE.txt
+        DEPENDS rtw
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        VERBATIM)
+    return()    # the rest is for desktop builds
+endif()
 
 # The maps go next to the game
 file(GLOB RTW_MAPS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/maps/*.txt")

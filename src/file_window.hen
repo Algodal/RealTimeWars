@@ -48,12 +48,12 @@ proc answered as @(.callconv("C")) (Raw<^void> with, @(.ro) Raw<^@(.ro) Raw<^[da
     Raw<^[data]> to = Raw(ptrof(path));
     if files == 0 {
         e.user._code = FAILED;
-        sdl.strlcpy(to, sdl.GetError(), cast<u064>(ROOM));
+        sdl.strlcpy(to, sdl.GetError(), cast<uptr>(ROOM));
     }
     else if @(.trust) files^ == 0 { e.user._code = CANCELLED; }
-    else if sdl.strlcpy(to, @(.trust) cast(files^), cast<u064>(ROOM)) >= cast<u064>(ROOM - 8) {    # -- room for .txt and .new
+    else if sdl.strlcpy(to, @(.trust) cast(files^), cast<uptr>(ROOM)) >= cast<uptr>(ROOM - 8) {    # -- room for .txt and .new
         e.user._code = FAILED;
-        sdl.strlcpy(to, @(.direct) ptrof("Its path is too long" 0), cast<u064>(ROOM));
+        sdl.strlcpy(to, @(.direct) ptrof("Its path is too long" 0), cast<uptr>(ROOM));
     }
     if not sdl.PushEvent(ptrof(e)) then report.warn(@(.direct) ptrof("The file window has no answer" 0));
 }

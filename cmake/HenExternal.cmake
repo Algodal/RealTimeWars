@@ -31,6 +31,13 @@ set(HEN_BINDINGS_DIR "${CMAKE_BINARY_DIR}/bindings" CACHE PATH
 # Taken from an MSYS2 UCRT64 (or other MinGW) toolchain.
 set(HEN_C_TOOLCHAIN "C:/msys64/ucrt64" CACHE PATH
     "MinGW toolchain whose include/ and lib/clang/*/include heni searches")
+if(EMSCRIPTEN)
+    # a build for the web: Emscripten's own headers, and types as big as they are there
+    set(HEN_WEB_TARGET "wasm32-unknown-emscripten")
+    file(GLOB _clang_inc LIST_DIRECTORIES true "${EMSCRIPTEN_ROOT_PATH}/../lib/clang/*/include")
+    list(GET _clang_inc 0 _clang_inc)
+    set(HEN_C_INCLUDE_DIRS "${EMSCRIPTEN_SYSROOT}/include;${_clang_inc}")
+endif()
 if(NOT HEN_C_INCLUDE_DIRS)
     set(_inc "${HEN_C_TOOLCHAIN}/include")
     file(GLOB _clang_inc LIST_DIRECTORIES true "${HEN_C_TOOLCHAIN}/lib/clang/*/include")
@@ -113,6 +120,9 @@ function(hen_external name)
     foreach(d ${HEN_C_INCLUDE_DIRS} ${all_incs})
         list(APPEND heni_args "--include-dir=${d}")
     endforeach()
+    if(EMSCRIPTEN)
+        list(APPEND heni_args "--target=${HEN_WEB_TARGET}")
+    endif()
     list(APPEND heni_args ${E_HENI_ARGS})
 
     # regenerate when any header of the library changes
@@ -191,6 +201,24 @@ function(hen_game name)
     set(mp ${G_MODULE_PATH})
     if(exts)
         list(APPEND mp "${HEN_BINDINGS_DIR}")
+    endif()
+
+    if(EMSCRIPTEN)
+        # henc makes the object, Emscripten links it: ${name}.html, .js and .wasm
+        hen_object(${name}_object
+            SOURCES ${G_SOURCES}
+            TARGET ${HEN_WEB_TARGET}
+            DEFINES ${G_DEFINES}
+            OPTIONS ${G_OPTIONS}
+            MODULE_PATH ${mp}
+            DEPENDS ${deps})
+        get_target_property(object ${name}_object HEN_OUTPUT_FILE)
+        set_source_files_properties("${object}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        add_executable(${name} "${object}")
+        add_dependencies(${name} ${name}_object)
+        set_target_properties(${name} PROPERTIES LINKER_LANGUAGE C SUFFIX ".html")
+        target_link_libraries(${name} PRIVATE ${link})
+        return()
     endif()
 
     hen_executable(${name} ${G_UNPARSED_ARGUMENTS}

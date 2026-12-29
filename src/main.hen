@@ -67,7 +67,7 @@ bool quit;
 # -- play this map file from its beginning. When it cannot be read the player is told why, and
 # -- the map that was there stays. False then
 proc open_map as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> from) bool {
-    u064 size = 0;
+    uptr size = 0;
     var bytes = sdl.LoadFile(from, ptrof(size));
     if bytes == 0 {
         report.fatal(@(.direct) ptrof("RTW could not open the map" 0));
@@ -141,7 +141,7 @@ proc save_to as (^sdl.Window win, @(.ro, .nullterm) Raw<^[data]> where) bool {
     [1032 data] room;
     sdl.snprintf(Raw(ptrof(room)), sizeof(room), @(.direct) ptrof("%s.new" 0), where);
     @(.ro, .nullterm) Raw<^[data]> beside = @(.trust) cast(ptrof(room));
-    if not sdl.SaveFile(beside, Raw(ptrof(page.text)), cast<u064>(page.size)) or not sdl.RenamePath(beside, where) {
+    if not sdl.SaveFile(beside, Raw(ptrof(page.text)), cast<uptr>(page.size)) or not sdl.RenamePath(beside, where) {
         report.fatal(@(.direct) ptrof("RTW could not save the map" 0));
         return false;
     }
@@ -491,9 +491,16 @@ proc end_with as (^sdl.Window win, result.Button b) {
     if b == result.Button.QUIT  then quit = leave(win, QUIT);
 }
 
+# import label "emscripten_run_script": proc emscripten_run_script as @(.callconv("C")) (@(.ro, .nullterm) Raw<^[data]> script);
+
 proc switch_screen as (^sdl.Window win) {
-    if sdl.SetWindowFullscreen(win, not fullscreen) { fullscreen = not fullscreen; }
-    else { report.warn(@(.direct) ptrof("Could not change fullscreen" 0)); }
+    # run if IS_ARCH_WASM {
+        # -- the page itself: the game always fills it, and nothing changes if the browser refuses
+        emscripten_run_script(@(.direct) ptrof("switchFullscreen()" 0));
+    } else {
+        if sdl.SetWindowFullscreen(win, not fullscreen) { fullscreen = not fullscreen; }
+        else { report.warn(@(.direct) ptrof("Could not change fullscreen" 0)); }
+    }
 }
 
 # -- the menu for what is under the cursor: a unit of ours, or else the tile. A hidden
@@ -746,6 +753,55 @@ proc show as (^sdl.Renderer ren) {
 }
 
 # -- ---- the main loop ---------------------------------------------------------
+bool frame_shown = true;    # -- the last frame reached the screen
+u064 frame_at;              # -- when it began
+
+proc frame as (^sdl.Window win, ^sdl.Renderer ren) {
+    sdl.Event e;
+    loop sdl.PollEvent(ptrof(e)) {
+        sdl.ConvertEventToRenderCoordinates(ren, ptrof(e));    # -- window pixels to ours
+        on_event(win, ptrof(e));
+    }
+
+    u064 now = sdl.GetTicks();
+    r032 dt = @(.reduce) r032(now - frame_at) / 1000.0;
+    frame_at = now;
+    if dt > 0.05 then dt = 0.05;
+    bool playing = game.running;
+    round.advance(ptrof(game), ptrof(units), ptrof(groups), ptrof(field), dt);
+    if playing then brain.watch(ptrof(mind), ptrof(units), ptrof(field));
+    if playing and not game.running {
+        group.settle(ptrof(groups), ptrof(units));
+        brain.settle(ptrof(mind), ptrof(units), ptrof(groups), ptrof(field));
+        result.settle(ptrof(ending), ptrof(units));
+    }
+    if result.pass(ptrof(ending), dt) {
+        popup.open = false;
+        order.let_go(ptrof(orders));
+    }
+    unit.calm(ptrof(units), dt);
+    move_camera(dt);
+
+    # -- log a failing screen once, not on every frame
+    find_cursor(ren);
+    draw.begin(ren);
+    show(ren);
+    bool ok = sdl.RenderPresent(ren);
+    if frame_shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
+    frame_shown = ok;
+}
+
+# -- in a browser the page must get its turn after every frame, so it is the browser that calls
+# -- the next one. Only builds for the web call any of this
+# import label "emscripten_set_main_loop": proc emscripten_set_main_loop as @(.callconv("C")) (@(.callconv("C")) proc<()> each, s032 fps, s032 for_ever);
+^sdl.Window web_win;
+^sdl.Renderer web_ren;
+
+proc web_frame as @(.callconv("C")) () {
+    if web_win == 0 or web_ren == 0 then return;
+    frame(web_win, web_ren);
+}
+
 # -- the exit code is 0, or 1 when the game could not start
 proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
     defer sdl.Quit();
@@ -753,7 +809,9 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
         report.fatal(@(.direct) ptrof("RTW could not start SDL" 0));
         return 1;
     }
-    var win = sdl.CreateWindow(@(.direct) ptrof("RTW" 0), 1280, 720, cast(asm.or(sdl.WINDOW_RESIZABLE, sdl.WINDOW_MAXIMIZED)));
+    sdl.WindowFlags flags = cast(asm.or(sdl.WINDOW_RESIZABLE, sdl.WINDOW_MAXIMIZED));
+    # run if IS_ARCH_WASM { flags = cast(asm.or(sdl.WINDOW_RESIZABLE, sdl.WINDOW_FILL_DOCUMENT)); }    # -- all of the page
+    var win = sdl.CreateWindow(@(.direct) ptrof("RTW" 0), 1280, 720, flags);
     if win == 0 {
         report.fatal(@(.direct) ptrof("RTW could not open its window" 0));
         return 1;
@@ -773,42 +831,17 @@ proc main as (s032 argc, Raw<^[? Raw<^[data]>]> argv) s032 {
 
     find_map(argc, argv);
     if not open_map(win, file) then return 1;
-    bool shown = true;    # -- the last frame reached the screen
-    u064 last = sdl.GetTicks();
-    loop not quit {
-        sdl.Event e;
-        loop sdl.PollEvent(ptrof(e)) {
-            sdl.ConvertEventToRenderCoordinates(ren, ptrof(e));    # -- window pixels to ours
-            on_event(win, ptrof(e));
+    frame_at = sdl.GetTicks();
+    # run if IS_ARCH_WASM {
+        # -- the browser calls every frame itself, and never comes back here
+        web_win = win;
+        web_ren = ren;
+        emscripten_set_main_loop(web_frame, 0, 1);
+    } else {
+        loop not quit {
+            frame(win, ren);
+            sdl.Delay(1);
         }
-
-        u064 now = sdl.GetTicks();
-        r032 dt = @(.reduce) r032(now - last) / 1000.0;
-        last = now;
-        if dt > 0.05 then dt = 0.05;
-        bool playing = game.running;
-        round.advance(ptrof(game), ptrof(units), ptrof(groups), ptrof(field), dt);
-        if playing then brain.watch(ptrof(mind), ptrof(units), ptrof(field));
-        if playing and not game.running {
-            group.settle(ptrof(groups), ptrof(units));
-            brain.settle(ptrof(mind), ptrof(units), ptrof(groups), ptrof(field));
-            result.settle(ptrof(ending), ptrof(units));
-        }
-        if result.pass(ptrof(ending), dt) {
-            popup.open = false;
-            order.let_go(ptrof(orders));
-        }
-        unit.calm(ptrof(units), dt);
-        move_camera(dt);
-
-        # -- log a failing screen once, not on every frame
-        find_cursor(ren);
-        draw.begin(ren);
-        show(ren);
-        bool ok = sdl.RenderPresent(ren);
-        if shown and not ok then report.warn(@(.direct) ptrof("Could not show a frame" 0));
-        shown = ok;
-        sdl.Delay(1);
     }
     return 0;
 }

@@ -47,6 +47,24 @@ build\debug\rtw.exe             # or: cmake --build --preset debug --target run
   To use a local checkout instead of downloading: `-DFETCHCONTENT_SOURCE_DIR_SDL3=<folder>`.
 - `cmake --build --preset release --target package_game` makes the zip for players in `build/release`.
 
+### For a browser
+
+You also need [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) in `C:/emsdk`, or change
+`EMSDK` in `CMakePresets.json`. It builds SDL3 from source and links; henc still compiles the game.
+
+```
+cmake --preset web-release      # or web-debug, with the map editor and the debug tools
+cmake --build --preset web-release --target run             # play it in your browser
+cmake --build --preset web-release --target package_game    # the zip for itch, in build/web-release
+```
+
+The page is `web/shell.html`, and the maps are packed into the build. What is different in the code is inside
+`# run if IS_ARCH_WASM`: the browser calls each frame, there is no Quit, and F11 makes the page fullscreen.
+In a browser the editor cannot keep a map: what it saves is gone when the page is closed.
+
+On itch: the kind of project is HTML, upload the zip, tick "This file will be played in the browser",
+1280 x 720, with the fullscreen button. The zip for Windows can stay on the same page.
+
 Linux is not set up yet: `external/` and `cmake/HenExternal.cmake` name Windows files.
 
 heni writes the Hen bindings to `build/<preset>/bindings`. Import them by name,

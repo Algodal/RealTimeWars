@@ -16,13 +16,13 @@ type Result as struct {
 
 # -- the box, in the middle of the 1920 x 1080 screen, and its buttons
 r032 WIDTH   as 640.0;
-r032 HEIGHT  as 384.0;
+r032 HEIGHT  as 208.0 + BUTTON * COUNT;
 r032 LEFT    as 640.0;
 r032 TOP     as 348.0;
 r032 BUTTONS as TOP + 192.0;    # -- the first one
 r032 BUTTON  as 44.0;
 type Button as enum { AGAIN, NEXT, ON, QUIT };
-sint COUNT as 4;
+sint COUNT as IS_ARCH_WASM ? 3 : 4;    # -- in a browser there is no Quit, the last one
 
 # -- how many units of this side are not destroyed
 proc left as (^unit.Units us, unit.Side side) sint {

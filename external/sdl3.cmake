@@ -28,13 +28,17 @@ elseif(SDL3_LINKAGE STREQUAL "static")
         GIT_SHALLOW    TRUE
         GIT_PROGRESS   TRUE)
     FetchContent_MakeAvailable(SDL3)
+    # what a static SDL3 uses from Windows
+    set(SDL3_SYSTEM_LIBS)
+    if(WIN32)
+        set(SDL3_SYSTEM_LIBS kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version
+                             uuid advapi32 setupapi shell32 hid cfgmgr32 dinput8)
+    endif()
     hen_external(sdl3
         INCLUDE_DIRS "${sdl3_SOURCE_DIR}/include"
         HEADERS      SDL3/SDL.h
         LIBS         SDL3::SDL3-static
-        # what a static SDL3 uses from Windows
-        SYSTEM_LIBS  kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version
-                     uuid advapi32 setupapi shell32 hid cfgmgr32 dinput8)
+        SYSTEM_LIBS  ${SDL3_SYSTEM_LIBS})
 else()
     message(FATAL_ERROR "SDL3_LINKAGE must be shared or static, not '${SDL3_LINKAGE}'")
 endif()
