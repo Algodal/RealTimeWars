@@ -252,10 +252,10 @@ proc text as (^sdl.Renderer ren, r032 x, r032 y, r032 size, @(.ro, .nullterm) Ra
     sdl.SetRenderScale(ren, 1.0, 1.0);
 }
 
-# -- which round it is, what to do, and who leads the other side
+# -- which round it is, what to do, who leads the other side, how to win and where the menu is
 proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side, @(.ro, .nullterm) Raw<^[data]> foe) {
     sdl.SetRenderDrawColor(ren, 20, 24, 30, 200);
-    sdl.FRect back = {24.0, 24.0, 470.0, 140.0};
+    sdl.FRect back = {24.0, 24.0, 470.0, 196.0};
     sdl.RenderFillRect(ren, ptrof(back));
     sdl.SetRenderDrawColor(ren, 255, 255, 255, 255);
     sdl.SetRenderScale(ren, 4.0, 4.0);
@@ -270,6 +270,9 @@ proc draw_round as (^sdl.Renderer ren, ^round.Round r, unit.Side side, @(.ro, .n
     if side == unit.Side.BLUE { sdl.RenderDebugTextFormat(ren, 20.0, 67.0, @(.direct) ptrof("RED: %s" 0), foe); }
     else { sdl.RenderDebugTextFormat(ren, 20.0, 67.0, @(.direct) ptrof("BLUE: %s" 0), foe); }
     sdl.SetRenderScale(ren, 1.0, 1.0);
+    if side == unit.Side.BLUE { text(ren, 40.0, 162.0, 2.0, @(.direct) ptrof("Destroy all red units" 0)); }
+    else { text(ren, 40.0, 162.0, 2.0, @(.direct) ptrof("Destroy all blue units" 0)); }
+    text(ren, 40.0, 190.0, 2.0, @(.direct) ptrof("Right click: menu" 0));
 }
 
 # -- the unit under the cursor, if we see it
@@ -337,6 +340,7 @@ proc draw_menu as (^sdl.Renderer ren, ^menu.Menu n, ^unit.Units us, r032 mx, r03
         if act == menu.Action.CHASE { text(ren, x, y, 2.0, @(.direct) ptrof("Chase" 0)); }
         if act == menu.Action.WARD { text(ren, x, y, 2.0, @(.direct) ptrof("Guard this tile" 0)); }
         if act == menu.Action.PLAY { text(ren, x, y, 2.0, @(.direct) ptrof("Play the round" 0)); text(ren, key - 64.0, y, 2.0, @(.direct) ptrof("Space" 0)); }
+        if act == menu.Action.RESTART { text(ren, x, y, 2.0, @(.direct) ptrof("Restart the map" 0)); text(ren, key - 16.0, y, 2.0, @(.direct) ptrof("F5" 0)); }
         if act == menu.Action.MAPS { text(ren, x, y, 2.0, @(.direct) ptrof("Choose a map..." 0)); }
         if act == menu.Action.MAP {
             if n^.items[i].now then circle(ren, x + 8.0, y + 7.0, 8.0, {1.0, 0.82, 0.2, 1.0});
