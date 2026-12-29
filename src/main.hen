@@ -462,6 +462,7 @@ proc list_maps as () {
 proc do_tile as (^sdl.Window win, menu.Item it, map.Cell c, sint foe) {
     if it.act == menu.Action.FULLSCREEN then switch_screen(win);
     if it.act == menu.Action.QUIT       then quit = leave(win, QUIT);
+    if it.act == menu.Action.RESTART    then again(win);
     if it.act == menu.Action.MAPS       then list_maps();
     if it.act == menu.Action.MAP and leave(win, STAY) then open_map(win, maplist.path(ptrof(maps), it.map));
     if game.running then return;

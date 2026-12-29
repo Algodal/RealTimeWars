@@ -13,7 +13,7 @@ sint MOST   as 19;       # -- items at most; groups to join past that are left o
 type Action as enum {
     MOVE, ATTACK, HOLD, GUARD, PATROL, HUNT, CREATE, JOIN, LEAVE, LEAD, FORGET, FIRE, LOSING,
     GO, STRIKE, SHELL, CHASE, WARD,
-    PLAY, MAPS, FULLSCREEN, QUIT,
+    PLAY, RESTART, MAPS, FULLSCREEN, QUIT,
     MAP
 };
 
@@ -109,6 +109,7 @@ proc fill_tile as (^Menu m, map.Cell c, sint foe, Can can) {
         if foe == unit.NOBODY then put(m, WARD, group.NONE, can.ward);
     }
     put(m, PLAY, group.NONE, can.play);
+    put(m, RESTART, group.NONE, true);
     put(m, MAPS, group.NONE, true);
     put(m, FULLSCREEN, group.NONE, true);
     # run if not IS_ARCH_WASM { put(m, QUIT, group.NONE, true); }    # -- a page is closed, not quit
@@ -282,7 +283,7 @@ proc find as (^Menu m, Action act) sint {
     Menu n;
     Can can;
     show_tile(ptrof(n), {4, 5}, 3, can, 0.0, 0.0, 1920.0, 1080.0);
-    assert(n.count == 4 and find(ptrof(n), PLAY) == -1 and find(ptrof(n), MAPS) == 1 and find(ptrof(n), FULLSCREEN) == 2 and find(ptrof(n), QUIT) == 3);
+    assert(n.count == 5 and find(ptrof(n), PLAY) == -1 and find(ptrof(n), RESTART) == 1 and find(ptrof(n), MAPS) == 2 and find(ptrof(n), FULLSCREEN) == 3 and find(ptrof(n), QUIT) == 4);
 }
 
 # test "the list of maps says which one is played, and has an end" in "menu" {
