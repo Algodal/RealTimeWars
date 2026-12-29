@@ -111,7 +111,7 @@ proc fill_tile as (^Menu m, map.Cell c, sint foe, Can can) {
     put(m, PLAY, group.NONE, can.play);
     put(m, MAPS, group.NONE, true);
     put(m, FULLSCREEN, group.NONE, true);
-    put(m, QUIT, group.NONE, true);
+    # run if not IS_ARCH_WASM { put(m, QUIT, group.NONE, true); }    # -- a page is closed, not quit
 }
 
 # -- the list of maps begins empty where the menu was. Add each map, then place it

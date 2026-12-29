@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTW</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101214; color: #d8dcdf; font: 16px system-ui, sans-serif; overflow: hidden; }
+  #canvas { display: block; outline: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; }
+  #loading[hidden] { display: none; }
+  progress { width: 240px; }
+</style>
+</head>
+<body>
+<!-- SDL moves the canvas and puts it back: it must be alone in its parent -->
+<div><canvas id="canvas" tabindex="-1"></canvas></div>
+<div id="loading"><div id="status" role="status">Loading RTW</div><progress id="progress" max="1" value="0"></progress></div>
+<script>
+  const loading = document.getElementById('loading');
+  const bar = document.getElementById('progress');
+  function failed(why) {
+    document.getElementById('status').textContent = 'RTW stopped: ' + why;
+    bar.hidden = true;
+    loading.hidden = false;
+    document.body.appendChild(loading);
+  }
+  // the game calls this (switch_screen in src/main.hen)
+  function switchFullscreen() {
+    const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    done.catch((e) => console.warn('No fullscreen: ' + e.message));
+  }
+  window.addEventListener('error', (e) => failed(e.message));
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    setStatus(text) {
+      const part = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(text);
+      if (part) bar.value = part[1] / part[2];
+    },
+    onRuntimeInitialized() { loading.hidden = true; },
+    onAbort(why) { failed(why || 'an error in the game'); },
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

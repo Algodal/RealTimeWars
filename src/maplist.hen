@@ -44,7 +44,7 @@ proc add as (^List l, @(.ro, .nullterm) Raw<^[data]> folder, @(.ro, .nullterm) R
     Entry e;
     if sdl.snprintf(Raw(ptrof(e.path)), sizeof(e.path), @(.direct) ptrof("%s%s" 0), folder, file) >= cast<s032>(ROOM) then return;
     sdl.strlcpy(Raw(ptrof(e.name)), file, sizeof(e.name));
-    u064 size = 0;
+    uptr size = 0;
     var bytes = sdl.LoadFile(@(.trust) cast(ptrof(e.path)), ptrof(size));
     if bytes == 0 {
         report.warn(@(.direct) ptrof("Could not look into a map" 0));
